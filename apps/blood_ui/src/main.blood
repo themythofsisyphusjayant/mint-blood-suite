@@ -1,0 +1,187 @@
+namespace blood_ui
+
+extern service Gtk {
+    fn init() -> i32 = "bgtk_init"
+    fn run_loop() = "bgtk_main"
+    fn quit() = "bgtk_quit"
+    fn apply_css(css: [u8]) = "bgtk_apply_css"
+    fn create_window(title: [u8], width: i32, height: i32, decorated: i32, dock: i32, keep_above: i32) -> u64 = "bgtk_create_window"
+    fn bind_esc_quit(win: u64) = "bgtk_bind_esc_quit"
+    fn show_all(widget: u64) = "bgtk_show_all"
+    fn hide(widget: u64) = "bgtk_hide"
+    fn move_top_center(win: u64, width: i32) = "bgtk_move_top_center"
+    fn add_box(parent: u64, vertical: i32, spacing: i32, name: [u8], cls: [u8]) -> u64 = "bgtk_add_box"
+    fn set_size(widget: u64, w: i32, h: i32) = "bgtk_set_size"
+    fn set_margins(widget: u64, top: i32, bottom: i32, left: i32, right: i32) = "bgtk_set_margins"
+    fn add_label(parent: u64, text: [u8], cls: [u8], xalign: f32) -> u64 = "bgtk_add_label"
+    fn set_label(lbl: u64, text: [u8]) = "bgtk_set_label"
+    fn add_progress(parent: u64, fraction: f64) -> u64 = "bgtk_add_progress"
+    fn add_button_exec(parent: u64, label: [u8], cls: [u8], cmd: [u8]) -> u64 = "bgtk_add_button_exec"
+    fn add_button_quit(parent: u64, label: [u8], cls: [u8]) -> u64 = "bgtk_add_button_quit"
+    fn setup_notch_toggle(win: u64, pill: u64, body: u64, btn: u64) = "bgtk_setup_notch_toggle"
+    fn add_grid(parent: u64, spacing: i32) -> u64 = "bgtk_add_grid"
+    fn attach_grid_btn(grid: u64, label: [u8], cls: [u8], col: i32, row: i32, colspan: i32, cmd: [u8]) = "bgtk_attach_grid_btn"
+    fn add_entry(parent: u64, placeholder: [u8], name: [u8]) -> u64 = "bgtk_add_entry"
+}
+
+fn bs(s: str) -> Vec<u8> {
+    std.bytes.of_str(s)
+}
+
+fn read_cmd_out(prog: str, args: Vec<str>) -> str needs { std.sys.Process } {
+    try {
+        let cmd = std.sys.command(prog)
+        cmd.args = args.clone()
+        std.sys.Process.run(cmd)?.stdout.clone()
+    } catch {
+        std.sys.IoError { .. } => {
+            let empty = ""
+            empty
+        }
+        std.sys.Nonzero { .. } => {
+            let empty = ""
+            empty
+        }
+    }
+}
+
+fn render_notch_view(cfg: blood_core.SuiteConfig) needs { Gtk, std.sys.Process } {
+    let win = Gtk.create_window(bs("blood_notch"), 220, -1, 0, 1, 1)
+    Gtk.bind_esc_quit(win)
+    let pill = Gtk.add_box(win, 1, 8, bs("notch-pill"), bs(""))
+    Gtk.set_size(pill, cfg.notch.width_collapsed.to_i32(), -1)
+
+    let hdr = Gtk.add_box(pill, 0, 8, bs(""), bs(""))
+    let _ = Gtk.add_label(hdr, bs("●"), bs("blood-accent"), 0.0)
+    let pill_text = read_cmd_out("blood_notch", ["pill"]).trim().clone()
+    let display = if pill_text.is_empty() { "Blood Notch" } else { pill_text }
+    let _ = Gtk.add_label(hdr, bs(display), bs("blood-title"), 0.5)
+    let toggle_btn = Gtk.add_button_exec(hdr, bs("▾"), bs("blood-btn"), bs(""))
+
+    let body = Gtk.add_box(pill, 1, 8, bs(""), bs(""))
+    let stats_card = Gtk.add_box(body, 0, 10, bs("inner-card"), bs(""))
+    let cpu_col = Gtk.add_box(stats_card, 1, 4, bs(""), bs(""))
+    let _ = Gtk.add_label(cpu_col, bs("CPU"), bs("blood-muted"), 0.0)
+    let _ = Gtk.add_progress(cpu_col, 0.18)
+    let ram_col = Gtk.add_box(stats_card, 1, 4, bs(""), bs(""))
+    let _ = Gtk.add_label(ram_col, bs("RAM"), bs("blood-muted"), 0.0)
+    let _ = Gtk.add_progress(ram_col, 0.32)
+    let pwr_col = Gtk.add_box(stats_card, 1, 4, bs(""), bs(""))
+    let _ = Gtk.add_label(pwr_col, bs("PWR"), bs("blood-muted"), 0.0)
+    let _ = Gtk.add_progress(pwr_col, 0.90)
+
+    let media_card = Gtk.add_box(body, 0, 6, bs("inner-card"), bs(""))
+    let _ = Gtk.add_label(media_card, bs("MPRIS Controls"), bs("blood-title"), 0.0)
+    let _ = Gtk.add_button_exec(media_card, bs("⏮"), bs("blood-btn"), bs("blood_notch media prev"))
+    let _ = Gtk.add_button_exec(media_card, bs("⏯"), bs("blood-btn"), bs("blood_notch media play-pause"))
+    let _ = Gtk.add_button_exec(media_card, bs("⏭"), bs("blood-btn"), bs("blood_notch media next"))
+
+    let actions = Gtk.add_box(body, 0, 6, bs(""), bs(""))
+    let _ = Gtk.add_button_exec(actions, bs("⏱ 25m"), bs("blood-btn"), bs("blood_notch timer-start 25"))
+    let _ = Gtk.add_button_exec(actions, bs("Search"), bs("blood-btn"), bs("blood_ui --search"))
+    let _ = Gtk.add_button_exec(actions, bs("Tile"), bs("blood-btn"), bs("blood_windows tile"))
+    let _ = Gtk.add_button_exec(actions, bs("Settings"), bs("blood-btn"), bs("blood_ui --settings"))
+
+    Gtk.setup_notch_toggle(win, pill, body, toggle_btn)
+    Gtk.show_all(win)
+    Gtk.hide(body)
+    Gtk.move_top_center(win, cfg.notch.width_collapsed.to_i32())
+    Gtk.run_loop()
+}
+
+fn render_windows_view() needs { Gtk } {
+    let win = Gtk.create_window(bs("blood_windows"), 540, -1, 0, 0, 1)
+    Gtk.bind_esc_quit(win)
+    let card = Gtk.add_box(win, 1, 10, bs("panel-card"), bs(""))
+    let _ = Gtk.add_label(card, bs("Blood Windows — Native Blood GTK3 HUD"), bs("blood-title"), 0.0)
+
+    let grid = Gtk.add_grid(card, 6)
+    Gtk.attach_grid_btn(grid, bs("◧ Left"), bs("blood-btn"), 0, 0, 1, bs("blood_windows snap left"))
+    Gtk.attach_grid_btn(grid, bs("⬒ Center"), bs("blood-btn"), 1, 0, 1, bs("blood_windows snap center"))
+    Gtk.attach_grid_btn(grid, bs("◨ Right"), bs("blood-btn"), 2, 0, 1, bs("blood_windows snap right"))
+    Gtk.attach_grid_btn(grid, bs("⬜ Max"), bs("blood-btn"), 3, 0, 1, bs("blood_windows snap max"))
+
+    Gtk.attach_grid_btn(grid, bs("◰ TL"), bs("blood-btn"), 0, 1, 1, bs("blood_windows snap top-left"))
+    Gtk.attach_grid_btn(grid, bs("◳ TR"), bs("blood-btn"), 1, 1, 1, bs("blood_windows snap top-right"))
+    Gtk.attach_grid_btn(grid, bs("◱ BL"), bs("blood-btn"), 2, 1, 1, bs("blood_windows snap bottom-left"))
+    Gtk.attach_grid_btn(grid, bs("◲ BR"), bs("blood-btn"), 3, 1, 1, bs("blood_windows snap bottom-right"))
+
+    Gtk.attach_grid_btn(grid, bs("− Ratio"), bs("blood-btn"), 0, 2, 1, bs("blood_windows ratio-dec"))
+    Gtk.attach_grid_btn(grid, bs("+ Ratio"), bs("blood-btn"), 1, 2, 1, bs("blood_windows ratio-inc"))
+    Gtk.attach_grid_btn(grid, bs("⊞ Tile"), bs("blood-btn"), 2, 2, 1, bs("blood_windows tile master-stack"))
+    Gtk.attach_grid_btn(grid, bs("▦ Grid"), bs("blood-btn"), 3, 2, 1, bs("blood_windows tile grid"))
+
+    Gtk.attach_grid_btn(grid, bs("⇄ Apply Window Rules"), bs("blood-btn"), 0, 3, 4, bs("blood_windows apply-rules"))
+    let _ = Gtk.add_button_quit(card, bs("Close (Esc)"), bs("blood-btn"))
+
+    Gtk.show_all(win)
+    Gtk.run_loop()
+}
+
+fn render_settings_view(cfg: blood_core.SuiteConfig) needs { Gtk } {
+    let win = Gtk.create_window(bs("Blood Settings (Native Blood)"), 500, -1, 1, 0, 0)
+    Gtk.bind_esc_quit(win)
+    let card = Gtk.add_box(win, 1, 10, bs("panel-card"), bs(""))
+    Gtk.set_margins(card, 12, 12, 12, 12)
+    let _ = Gtk.add_label(card, bs("mint-blood-suite — Native Blood GTK3 Control Center"), bs("blood-accent"), 0.0)
+    let _ = Gtk.add_label(card, bs("Active theme: ${cfg.preset}  ·  Gap: ${cfg.windows.gap}px  ·  Strut: ${cfg.windows.top_strut}px  ·  Ratio: ${cfg.windows.master_ratio}%"), bs("blood-muted"), 0.0)
+
+    let themes = Gtk.add_grid(card, 6)
+    Gtk.attach_grid_btn(themes, bs("Crimson"), bs("blood-btn"), 0, 0, 1, bs("blood_ctl theme set crimson"))
+    Gtk.attach_grid_btn(themes, bs("Catppuccin"), bs("blood-btn"), 1, 0, 1, bs("blood_ctl theme set catppuccin"))
+    Gtk.attach_grid_btn(themes, bs("Nord"), bs("blood-btn"), 2, 0, 1, bs("blood_ctl theme set nord"))
+    Gtk.attach_grid_btn(themes, bs("Emerald"), bs("blood-btn"), 3, 0, 1, bs("blood_ctl theme set emerald"))
+    Gtk.attach_grid_btn(themes, bs("Gruvbox"), bs("blood-btn"), 0, 1, 4, bs("blood_ctl theme set gruvbox"))
+
+    let actions = Gtk.add_grid(card, 6)
+    Gtk.attach_grid_btn(actions, bs("Start Services"), bs("blood-btn"), 0, 0, 1, bs("blood_ctl start"))
+    Gtk.attach_grid_btn(actions, bs("Update FX Rates"), bs("blood-btn"), 1, 0, 1, bs("blood_search fx-update"))
+    Gtk.attach_grid_btn(actions, bs("Update Adblock"), bs("blood-btn"), 2, 0, 1, bs("blood_browser update-blocklist"))
+    Gtk.attach_grid_btn(actions, bs("Apply Win Rules"), bs("blood-btn"), 3, 0, 1, bs("blood_windows apply-rules"))
+
+    let _ = Gtk.add_button_quit(card, bs("Close"), bs("blood-btn"))
+    Gtk.show_all(win)
+    Gtk.run_loop()
+}
+
+fn render_search_view() needs { Gtk } {
+    let win = Gtk.create_window(bs("blood_search"), 620, -1, 0, 0, 1)
+    Gtk.bind_esc_quit(win)
+    let card = Gtk.add_box(win, 1, 10, bs("panel-card"), bs(""))
+    let _ = Gtk.add_entry(card, bs("Blood Launcher — quick actions & commands (Esc to close)"), bs("search-entry"))
+    let row = Gtk.add_box(card, 0, 6, bs("inner-card"), bs(""))
+    let _ = Gtk.add_button_exec(row, bs("◧ Tile Left"), bs("blood-btn"), bs("blood_windows snap left"))
+    let _ = Gtk.add_button_exec(row, bs("◨ Tile Right"), bs("blood-btn"), bs("blood_windows snap right"))
+    let _ = Gtk.add_button_exec(row, bs("Browser"), bs("blood-btn"), bs("blood_browser_ui"))
+    let _ = Gtk.add_button_exec(row, bs("Terminal"), bs("blood-btn"), bs("xfce4-terminal"))
+    let _ = Gtk.add_button_exec(row, bs("Files"), bs("blood-btn"), bs("thunar"))
+    let _ = Gtk.add_button_exec(row, bs("Settings"), bs("blood-btn"), bs("blood_ui --settings"))
+    let _ = Gtk.add_label(card, bs("Tip: Use blood_search_ui for full fuzzy search, calc, currency, clip:, emoji:, and w:"), bs("blood-muted"), 0.0)
+    Gtk.show_all(win)
+    Gtk.run_loop()
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, Gtk } {
+        if Gtk.init() == 0 {
+            std.sys.Stdio.eprintln("blood_ui: GTK3 display unavailable")
+            return 1u8
+        }
+        let cfg = blood_core.load_config(blood_core.config_path())
+        let css = build_suite_css(cfg.theme)
+        Gtk.apply_css(bs(css))
+
+        let args = std.os.args()
+        let mode = if args.len() > 0 { args[0] } else { "--windows" }
+        if mode == "--notch" {
+            render_notch_view(cfg)
+        } else if mode == "--settings" {
+            render_settings_view(cfg)
+        } else if mode == "--search" {
+            render_search_view()
+        } else {
+            render_windows_view()
+        }
+        0u8
+    }
+}

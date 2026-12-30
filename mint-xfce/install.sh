@@ -32,6 +32,8 @@ if [ "$SKIP_APT" -eq 0 ]; then
     sudo apt-get update
     sudo apt-get install -y \
       clang \
+      pkg-config \
+      libgtk-3-dev \
       curl \
       python3 \
       python3-gi \
@@ -44,7 +46,7 @@ if [ "$SKIP_APT" -eq 0 ]; then
       libnotify-bin \
       xfce4-settings
   else
-    echo "Warning: apt-get not found; ensure GTK3, WebKit2GTK, wmctrl, xdotool, playerctl, clang are installed."
+    echo "Warning: apt-get not found; ensure GTK3, libgtk-3-dev, pkg-config, WebKit2GTK, wmctrl, xdotool, playerctl, clang are installed."
   fi
 fi
 
@@ -66,6 +68,7 @@ blood build blood_search.main  -o build/blood_search
 blood build blood_windows.main -o build/blood_windows
 blood build blood_browser.main -o build/blood_browser
 blood build blood_notch.main   -o build/blood_notch
+blood build blood_ui.main      -o build/blood_ui
 
 echo "==> [4/6] Installing binaries & GTK3/WebKit2GTK UI bridges into ${BIN_DIR}"
 install -m 0755 build/blood_ctl     "${BIN_DIR}/blood_ctl"
@@ -73,6 +76,7 @@ install -m 0755 build/blood_search  "${BIN_DIR}/blood_search"
 install -m 0755 build/blood_windows "${BIN_DIR}/blood_windows"
 install -m 0755 build/blood_browser "${BIN_DIR}/blood_browser"
 install -m 0755 build/blood_notch   "${BIN_DIR}/blood_notch"
+install -m 0755 build/blood_ui      "${BIN_DIR}/blood_ui"
 
 install -m 0755 ui/blood_notch_ui.py    "${BIN_DIR}/blood_notch_ui"
 install -m 0755 ui/blood_search_ui.py   "${BIN_DIR}/blood_search_ui"

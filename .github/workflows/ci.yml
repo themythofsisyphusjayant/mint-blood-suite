@@ -13,10 +13,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install system tools
+      - name: Install system tools & GTK3 headers
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang curl python3 dpkg-dev
+          sudo apt-get install -y clang pkg-config libgtk-3-dev curl python3 dpkg-dev
 
       - name: Install Blood 0.0.28 toolchain
         run: |
@@ -30,7 +30,7 @@ jobs:
           blood test
           blood lint
 
-      - name: Build all 5 native Blood binaries
+      - name: Build all 6 native Blood binaries (incl. GTK3 FFI blood_ui)
         run: |
           mkdir -p build
           blood build blood_ctl.main     -o build/blood_ctl
@@ -38,6 +38,7 @@ jobs:
           blood build blood_windows.main -o build/blood_windows
           blood build blood_browser.main -o build/blood_browser
           blood build blood_notch.main   -o build/blood_notch
+          blood build blood_ui.main      -o build/blood_ui
           ls -lh build/
 
       - name: Run verify.sh
@@ -47,14 +48,14 @@ jobs:
 
       - name: Build .deb package and tarball
         run: |
-          ./packaging/build-deb.sh 1.2.0
+          ./packaging/build-deb.sh 2.0.0
           tar -czf dist/mint-blood-suite-linux-x86_64.tar.gz \
-            build/ ui/ mint-xfce/ config/ README.md SETUP_GUIDE.md SECURITY_NOTE.md
+            build/ ui/ mint-xfce/ config/ README.md SETUP_GUIDE.md SECURITY_NOTE.md LICENSE
 
       - name: Upload built artifacts
         uses: actions/upload-artifact@v4
         with:
           name: mint-blood-suite-linux-x86_64
           path: |
-            dist/mint-blood-suite_1.2.0_amd64.deb
+            dist/mint-blood-suite_2.0.0_amd64.deb
             dist/mint-blood-suite-linux-x86_64.tar.gz

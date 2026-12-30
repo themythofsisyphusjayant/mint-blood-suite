@@ -507,6 +507,13 @@ class BloodNotchWindow(Gtk.Window):
         self.bat_lbl.set_text(f"BAT {bat_pct}%" if bat_present else "AC")
         self.sub_stats.set_text(f"↓ {rx} KiB/s  ↑ {tx} KiB/s   ·   {snap.get('date', '')}")
 
+        self._suppress_sliders = True
+        try:
+            self.vol_scale.set_value(get_system_volume())
+            self.br_scale.set_value(get_system_brightness())
+        finally:
+            self._suppress_sliders = False
+
         if media.get("title"):
             self.media_title.set_text(media["title"])
             self.media_artist.set_text(f"{media.get('artist', '')} · {media.get('status', '')}".strip(" ·"))

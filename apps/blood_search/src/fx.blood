@@ -109,6 +109,48 @@ pub fn save_fx_rates(path: str, rates: FxRates) needs { std.sys.Fs } fails { std
     std.sys.write_text(path, std.json.encode(rates))?
 }
 
+/// Parse USD-based exchange rates from open.er-api.com JSON (`{"result":"success","rates":{"INR":...}}`).
+pub fn parse_fx_api_json(raw: str, now_s: i64) -> Option<FxRates> {
+    let fallback = default_fx_rates()
+    let bytes = std.bytes.of_str(raw)
+    try {
+        let root = std.json.Cursor.new(bytes)
+        let rates_cur = root.field("rates")?
+        let inr = try { rates_cur.field("INR")?.as_f64()? } catch { std.json.Bad { .. } => fallback.inr_per_usd }
+        let eur = try { rates_cur.field("EUR")?.as_f64()? } catch { std.json.Bad { .. } => fallback.eur_per_usd }
+        let gbp = try { rates_cur.field("GBP")?.as_f64()? } catch { std.json.Bad { .. } => fallback.gbp_per_usd }
+        let jpy = try { rates_cur.field("JPY")?.as_f64()? } catch { std.json.Bad { .. } => fallback.jpy_per_usd }
+        let cad = try { rates_cur.field("CAD")?.as_f64()? } catch { std.json.Bad { .. } => fallback.cad_per_usd }
+        let aud = try { rates_cur.field("AUD")?.as_f64()? } catch { std.json.Bad { .. } => fallback.aud_per_usd }
+        let sgd = try { rates_cur.field("SGD")?.as_f64()? } catch { std.json.Bad { .. } => fallback.sgd_per_usd }
+        Option.Some(FxRates {
+            base: "USD",
+            updated_at: now_s,
+            inr_per_usd: if inr > 0.0 { inr } else { fallback.inr_per_usd },
+            eur_per_usd: if eur > 0.0 { eur } else { fallback.eur_per_usd },
+            gbp_per_usd: if gbp > 0.0 { gbp } else { fallback.gbp_per_usd },
+            jpy_per_usd: if jpy > 0.0 { jpy } else { fallback.jpy_per_usd },
+            cad_per_usd: if cad > 0.0 { cad } else { fallback.cad_per_usd },
+            aud_per_usd: if aud > 0.0 { aud } else { fallback.aud_per_usd },
+            sgd_per_usd: if sgd > 0.0 { sgd } else { fallback.sgd_per_usd },
+        })
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+}
+
+test "parse_fx_api_json extracts USD rates" {
+    let sample = """
+{"result":"success","rates":{"INR":85.1,"EUR":0.91,"GBP":0.78,"JPY":154.0,"CAD":1.39,"AUD":1.52,"SGD":1.33}}
+"""
+    let parsed = parse_fx_api_json(sample, 1700000000)
+    assert parsed is .Some(_)
+    if parsed is .Some(r) {
+        assert r.inr_per_usd == 85.1 && r.eur_per_usd == 0.91 && r.updated_at == 1700000000
+    }
+    assert parse_fx_api_json("not json", 0) is .None
+}
+
 test "eval_extended_query converts currencies and data units" {
     let r = default_fx_rates()
     let c1 = eval_extended_query("100 usd in inr", r)

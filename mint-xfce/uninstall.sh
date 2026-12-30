@@ -7,7 +7,7 @@ APPS_DIR="${XDG_DATA_HOME:-${HOME}/.local/share}/applications"
 
 echo "Removing mint-blood-suite binaries..."
 rm -f \
-  "${BIN_DIR}/blood_ctl" \
+  "${BIN_DIR}/blood_ctl" "${BIN_DIR}/blood_ui" \
   "${BIN_DIR}/blood_search" "${BIN_DIR}/blood_windows" \
   "${BIN_DIR}/blood_browser" "${BIN_DIR}/blood_notch" \
   "${BIN_DIR}/blood_search_ui" "${BIN_DIR}/blood_windows_ui" \

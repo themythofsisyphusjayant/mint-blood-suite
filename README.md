@@ -6,15 +6,21 @@ A **Linux Mint Xfce (X11 + Xfwm4 + GTK3)** desktop suite engineered **Blood-firs
 
 > **Complete Guide:** See **[SETUP_GUIDE.md](SETUP_GUIDE.md)** for `.deb`, automated, and manual Linux Mint Xfce setup, CLI reference, and troubleshooting.
 
+## Demo
+
+![mint-blood-suite demo](docs/screenshots/demo.gif)
+
 ## Screenshots
 
-| Dynamic Notch (`blood_notch_ui`) | Spotlight Search (`blood_search_ui`) |
+| Native Blood GTK3 HUD (`blood_ui --windows`) | Dynamic Notch (`blood_notch_ui`) |
 |---|---|
-| ![Blood Notch](docs/screenshots/notch.png) | ![Blood Search](docs/screenshots/search.png) |
+| ![Native Blood UI](docs/screenshots/native-blood-ui.png) | ![Blood Notch](docs/screenshots/notch.png) |
 
-| Window Tiler HUD (`blood_windows_ui`) | Control Center (`blood-settings`) |
+| Spotlight Search (`blood_search_ui`) | Control Center (`blood-settings`) |
 |---|---|
-| ![Blood Windows](docs/screenshots/windows.png) | ![Blood Settings](docs/screenshots/settings.png) |
+| ![Blood Search](docs/screenshots/search.png) | ![Blood Settings](docs/screenshots/settings.png) |
+
+> **v2.0.0 highlights:** Added **`blood_ui`** — a **zero-Python native Blood `0.0.28` + GTK3 C FFI shell** (`--windows`, `--notch`, `--settings`, `--search`), live **`blood_search fx-update`** currency fetcher (`std.json.Cursor`), Notch live volume/brightness slider sync, MIT **`LICENSE`**, **`CONTRIBUTING.md`**, and a **`mint-blood-suite_2.0.0_amd64.deb`** package!
 
 ---
 

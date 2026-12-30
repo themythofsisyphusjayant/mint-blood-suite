@@ -1,0 +1,74 @@
+namespace blood_ui
+
+/// Generate full GTK3 CSS for all native Blood UI overlays from live SuiteConfig.
+pub fn build_suite_css(t: blood_core.ThemeConfig) -> str {
+    """
+window { background-color: transparent; }
+#notch-pill {
+    background-color: ${t.bg};
+    border: 1px solid ${t.accent_glow};
+    border-top: none;
+    border-radius: 0px 0px ${t.radius}px ${t.radius}px;
+    padding: 6px 14px 10px 14px;
+}
+#notch-pill.expanded {
+    border-radius: 0px 0px ${t.radius + 4}px ${t.radius + 4}px;
+    padding: 12px 18px 16px 18px;
+}
+#panel-card {
+    background-color: ${t.bg};
+    border: 1px solid ${t.accent_glow};
+    border-radius: ${t.radius}px;
+    padding: 14px;
+}
+#inner-card {
+    background-color: ${t.surface};
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 12px;
+    padding: 8px 10px;
+}
+#search-entry {
+    background-color: ${t.surface};
+    color: ${t.text};
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 12px;
+    padding: 10px 14px;
+    font-size: 15px;
+}
+#search-entry:focus { border-color: ${t.accent_glow}; }
+.blood-title { color: ${t.text}; font-weight: 700; font-size: 13px; }
+.blood-accent { color: ${t.accent_glow}; font-weight: 800; font-size: 12px; }
+.blood-muted { color: ${t.muted}; font-size: 11px; }
+button.blood-btn {
+    background: ${t.surface_alt};
+    color: ${t.text};
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 9px;
+    padding: 6px 10px;
+    font-size: 11px;
+    font-weight: 600;
+}
+button.blood-btn:hover {
+    background: ${t.accent};
+    border-color: ${t.accent_glow};
+}
+progressbar trough {
+    background-color: rgba(255, 255, 255, 0.09);
+    border-radius: 6px;
+    min-height: 6px;
+}
+progressbar progress {
+    background-color: ${t.accent_glow};
+    border-radius: 6px;
+    min-height: 6px;
+}
+"""
+}
+
+test "build_suite_css embeds active theme colors and radius" {
+    let cfg = blood_core.default_config()
+    let css = build_suite_css(cfg.theme)
+    assert css.contains("#e74c3c")
+    assert css.contains("#111216")
+    assert css.contains("18px")
+}

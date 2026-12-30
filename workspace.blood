@@ -6,6 +6,7 @@ Workspace {
         "apps/blood_windows",
         "apps/blood_browser",
         "apps/blood_notch",
+        "apps/blood_ui",
     ]
     toolchain: "0.0.28"
 }

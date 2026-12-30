@@ -177,7 +177,7 @@ pub fn main() -> u8 {
     }
 }
 
-fn run_cli() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+fn run_cli() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
     let args = std.os.args()
     if args.len() == 0 {
         print_usage()?
@@ -190,6 +190,31 @@ fn run_cli() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fai
         let res = eval_query(expr)
         let final_res = if res.ok { res } else { eval_extended_query(expr, load_fx_rates(std.path.join(blood_core.data_dir(), "fx_rates.json"))) }
         std.sys.Stdio.write_out("${std.json.encode(final_res)}\n")?
+        return
+    }
+    if cmd == "fx-update" {
+        let url = if args.len() >= 2 { args[1].clone() } else { "https://open.er-api.com/v6/latest/USD" }
+        let fetch = std.sys.command("curl")
+        fetch.args = ["-fsSL", "--max-time", "8", url]
+        let raw = try {
+            std.sys.Process.run(fetch)?.stdout.clone()
+        } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("blood_search: curl unavailable")
+                return
+            }
+            std.sys.Nonzero { .. } => {
+                std.sys.Stdio.eprintln("blood_search: FX rate download failed")
+                return
+            }
+        }
+        if parse_fx_api_json(raw, blood_core.now_unix_s()) is .Some(rates) {
+            let p = std.path.join(blood_core.data_dir(), "fx_rates.json")
+            save_fx_rates(p, rates)?
+            std.sys.Stdio.write_out("${std.json.encode(rates)}\n")?
+        } else {
+            std.sys.Stdio.eprintln("blood_search: invalid FX JSON response")
+        }
         return
     }
     if cmd == "fx-reset" {

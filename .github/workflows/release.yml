@@ -15,17 +15,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install build tools
+      - name: Install build tools & GTK3 headers
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang curl python3 dpkg-dev
+          sudo apt-get install -y clang pkg-config libgtk-3-dev curl python3 dpkg-dev
 
       - name: Install Blood 0.0.28 toolchain
         run: |
           curl -fsSL https://blood-lang.org/install.sh | sh
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
-      - name: Check, test, lint & build
+      - name: Check, test, lint & build all 6 binaries
         run: |
           blood check
           blood test
@@ -36,6 +36,7 @@ jobs:
           blood build blood_windows.main -o build/blood_windows
           blood build blood_browser.main -o build/blood_browser
           blood build blood_notch.main   -o build/blood_notch
+          blood build blood_ui.main      -o build/blood_ui
 
       - name: Package .deb and tarball
         run: |
@@ -43,7 +44,7 @@ jobs:
           chmod +x packaging/build-deb.sh
           ./packaging/build-deb.sh "$VER"
           tar -czf "dist/mint-blood-suite-${GITHUB_REF_NAME}-linux-x86_64.tar.gz" \
-            build/ ui/ mint-xfce/ config/ README.md SETUP_GUIDE.md SECURITY_NOTE.md
+            build/ ui/ mint-xfce/ config/ README.md SETUP_GUIDE.md SECURITY_NOTE.md LICENSE
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
