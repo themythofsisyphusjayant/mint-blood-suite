@@ -1,0 +1,46 @@
+namespace blood_browser
+
+test "resolve_omnibar handles urls, localhost, domains, bangs, and search" {
+    assert resolve_omnibar("https://blood-lang.org").url == "https://blood-lang.org"
+    assert resolve_omnibar("localhost:8080/app").url == "http://localhost:8080/app"
+    assert resolve_omnibar("github.com/anomalyco/blood").url == "https://github.com/anomalyco/blood"
+    assert resolve_omnibar("!gh blood lang").url == "https://github.com/search?q=blood+lang"
+    assert resolve_omnibar("!yt linux mint xfce").url == "https://www.youtube.com/results?search_query=linux+mint+xfce"
+    assert resolve_omnibar("mint xfce dynamic notch").kind == "search"
+}
+
+test "extract_host strips scheme, path, query, and port" {
+    assert extract_host("https://Sub.DoubleClick.Net:443/pagead?id=1#top") == "sub.doubleclick.net"
+    assert extract_host("http://user:pass@example.com:8080/a") == "example.com"
+}
+
+test "check_url_blocked matches exact and subdomain rules" {
+    let rules = builtin_block_rules()
+    assert check_url_blocked("https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js", rules).blocked
+    assert check_url_blocked("https://stats.doubleclick.net/r/collect", rules).blocked
+    assert !check_url_blocked("https://notdoubleclick.net/page", rules).blocked
+    assert !check_url_blocked("https://blood-lang.org", rules).blocked
+}
+
+test "normalize_rule parses EasyList and plain domains" {
+    assert normalize_rule("||ads.example.com^") == .Some("ads.example.com")
+    assert normalize_rule("# comment line") is .None
+    assert normalize_rule("! adblock comment") is .None
+    assert normalize_rule("tracker.io") == .Some("tracker.io")
+}
+
+test "bookmarks and history persist with MemFs" {
+    provide { std.sys.MemFs } {
+        let bm = default_bookmarks()
+        bm.push(Bookmark { title: "Arch Wiki", url: "https://wiki.archlinux.org", folder: "Docs" })
+        save_bookmarks("/data/bookmarks.json", bm)?
+        let loaded = load_bookmarks("/data/bookmarks.json")
+        assert loaded.len() == 5
+
+        let hist: Vec<HistoryEntry> = []
+        hist.push(HistoryEntry { title: "Blood", url: "https://blood-lang.org", visits: 3 })
+        save_history("/data/history.json", hist)?
+        let loaded_h = load_history("/data/history.json")
+        assert loaded_h.len() == 1 && loaded_h[0].visits == 3
+    }
+}

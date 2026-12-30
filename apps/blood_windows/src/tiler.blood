@@ -1,0 +1,250 @@
+namespace blood_windows
+
+@derive(std.Json, Copy, Eq, Show)
+pub struct Rect {
+    pub x: i64,
+    pub y: i64,
+    pub w: i64,
+    pub h: i64,
+}
+
+@derive(std.Json, Copy, Eq, Show)
+pub struct WorkArea {
+    pub screen_w: i64,
+    pub screen_h: i64,
+    pub top_strut: i64,
+    pub bottom_strut: i64,
+    pub left_strut: i64,
+    pub right_strut: i64,
+    pub gap: i64,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct WindowInfo {
+    pub id: str,
+    pub desktop: i64,
+    pub x: i64,
+    pub y: i64,
+    pub w: i64,
+    pub h: i64,
+    pub wm_class: str,
+    pub title: str,
+}
+
+/// Default Mint Xfce work area leaving space for the Dynamic Notch at top.
+pub fn default_work_area(screen_w: i64, screen_h: i64) -> WorkArea {
+    WorkArea {
+        screen_w: screen_w,
+        screen_h: screen_h,
+        top_strut: 42,
+        bottom_strut: 0,
+        left_strut: 0,
+        right_strut: 0,
+        gap: 10,
+    }
+}
+
+/// Compute the usable rectangle after subtracting struts and outer gaps.
+pub fn usable_rect(wa: WorkArea) -> Rect {
+    let x = wa.left_strut + wa.gap
+    let y = wa.top_strut + wa.gap
+    let w = std.num.max(200i64, wa.screen_w - wa.left_strut - wa.right_strut - wa.gap * 2)
+    let h = std.num.max(150i64, wa.screen_h - wa.top_strut - wa.bottom_strut - wa.gap * 2)
+    Rect { x: x, y: y, w: w, h: h }
+}
+
+/// Compute exact Xfwm4 window coordinates for a named snap zone.
+pub fn snap_rect(wa: WorkArea, zone: str) -> Option<Rect> {
+    let u = usable_rect(wa)
+    let g = wa.gap
+    let half_w = (u.w - g) / 2
+    let half_h = (u.h - g) / 2
+    let third_w = (u.w - g * 2) / 3
+    let two_thirds_w = u.w - third_w - g
+
+    let z = std.text.ascii_lower_str(zone.trim())
+    match z {
+        "left" => .Some(Rect { x: u.x, y: u.y, w: half_w, h: u.h }),
+        "right" => .Some(Rect { x: u.x + half_w + g, y: u.y, w: u.w - half_w - g, h: u.h }),
+        "top" => .Some(Rect { x: u.x, y: u.y, w: u.w, h: half_h }),
+        "bottom" => .Some(Rect { x: u.x, y: u.y + half_h + g, w: u.w, h: u.h - half_h - g }),
+        "top-left" | "tl" => .Some(Rect { x: u.x, y: u.y, w: half_w, h: half_h }),
+        "top-right" | "tr" => .Some(Rect { x: u.x + half_w + g, y: u.y, w: u.w - half_w - g, h: half_h }),
+        "bottom-left" | "bl" => .Some(Rect { x: u.x, y: u.y + half_h + g, w: half_w, h: u.h - half_h - g }),
+        "bottom-right" | "br" => .Some(Rect { x: u.x + half_w + g, y: u.y + half_h + g, w: u.w - half_w - g, h: u.h - half_h - g }),
+        "left-third" | "t1" => .Some(Rect { x: u.x, y: u.y, w: third_w, h: u.h }),
+        "center-third" | "t2" => .Some(Rect { x: u.x + third_w + g, y: u.y, w: third_w, h: u.h }),
+        "right-third" | "t3" => .Some(Rect { x: u.x + (third_w + g) * 2, y: u.y, w: u.w - (third_w + g) * 2, h: u.h }),
+        "two-thirds-left" | "23l" => .Some(Rect { x: u.x, y: u.y, w: two_thirds_w, h: u.h }),
+        "two-thirds-right" | "23r" => .Some(Rect { x: u.x + third_w + g, y: u.y, w: two_thirds_w, h: u.h }),
+        "max" | "full" => .Some(u),
+        "center" => {
+            let cw = (u.w * 3) / 4
+            let ch = (u.h * 3) / 4
+            let cx = u.x + (u.w - cw) / 2
+            let cy = u.y + (u.h - ch) / 2
+            .Some(Rect { x: cx, y: cy, w: cw, h: ch })
+        }
+        _ => .None,
+    }
+}
+
+/// Compute auto-tile rectangles for `count` windows using `master-stack`, `columns`, or `grid`.
+pub fn tile_rects(wa: WorkArea, count: u64, layout: str) -> Vec<Rect> {
+    let out: Vec<Rect> = []
+    if count == 0 {
+        return out
+    }
+    let u = usable_rect(wa)
+    if count == 1 {
+        out.push(u)
+        return out
+    }
+    let g = wa.gap
+    let l = std.text.ascii_lower_str(layout.trim())
+
+    if l == "columns" || l == "cols" {
+        let n = count.to_i64()
+        let col_w = (u.w - g * (n - 1)) / n
+        let i: i64 = 0
+        while i < n {
+            let w = if i == n - 1 { u.w - (col_w + g) * i } else { col_w }
+            out.push(Rect { x: u.x + i * (col_w + g), y: u.y, w: w, h: u.h })
+            i += 1
+        }
+        return out
+    }
+
+    if l == "grid" {
+        let cols: i64 = 1
+        while (cols * cols).to_u64() < count {
+            cols += 1
+        }
+        let rows: i64 = ((count.to_i64() + cols - 1) / cols)
+        let cell_w = (u.w - g * (cols - 1)) / cols
+        let cell_h = (u.h - g * (rows - 1)) / rows
+        let i: i64 = 0
+        while i < count.to_i64() {
+            let r = i / cols
+            let c = i % cols
+            out.push(Rect {
+                x: u.x + c * (cell_w + g),
+                y: u.y + r * (cell_h + g),
+                w: cell_w,
+                h: cell_h,
+            })
+            i += 1
+        }
+        return out
+    }
+
+    // Default: master-stack layout (55% master on left, stacked right column).
+    let master_w = (u.w * 55) / 100 - g / 2
+    let stack_x = u.x + master_w + g
+    let stack_w = u.w - master_w - g
+    let stack_n = (count - 1).to_i64()
+    let stack_h = (u.h - g * (stack_n - 1)) / stack_n
+
+    out.push(Rect { x: u.x, y: u.y, w: master_w, h: u.h })
+    let j: i64 = 0
+    while j < stack_n {
+        let h = if j == stack_n - 1 { u.h - (stack_h + g) * j } else { stack_h }
+        out.push(Rect {
+            x: stack_x,
+            y: u.y + j * (stack_h + g),
+            w: stack_w,
+            h: h,
+        })
+        j += 1
+    }
+    out
+}
+
+/// Format a wmctrl move/resize argument string: `0,x,y,w,h`.
+pub fn format_wmctrl_geometry(r: Rect) -> str {
+    "0,${r.x},${r.y},${r.w},${r.h}"
+}
+
+/// List all supported snap zone names.
+pub fn snap_zones() -> Vec<str> {
+    [
+        "left", "right", "top", "bottom",
+        "top-left", "top-right", "bottom-left", "bottom-right",
+        "left-third", "center-third", "right-third",
+        "two-thirds-left", "two-thirds-right",
+        "max", "center",
+    ]
+}
+
+/// Parse `wmctrl -l -G -x` output into structured WindowInfo entries.
+/// Expected columns: <id> <desktop> <x> <y> <w> <h> <wm_class> <host> <title...>
+pub fn parse_wmctrl_list(output: str) -> Vec<WindowInfo> {
+    let out: Vec<WindowInfo> = []
+    for line in output.lines() {
+        let trimmed = line.trim()
+        if trimmed.is_empty() {
+            continue
+        }
+        let collapsed = blood_core.normalize_spaces(trimmed)
+        let parts = collapsed.split(" ")
+        if parts.len() < 9 {
+            continue
+        }
+        let id = parts[0]
+        let desktop = try { std.num.parse_i64(parts[1])? } catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
+        // Skip sticky panel/desktop windows (-1) unless normal user windows.
+        if desktop < 0 {
+            continue
+        }
+        let x = try { std.num.parse_i64(parts[2])? } catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
+        let y = try { std.num.parse_i64(parts[3])? } catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
+        let w = try { std.num.parse_i64(parts[4])? } catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
+        let h = try { std.num.parse_i64(parts[5])? } catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
+        let wm_class = parts[6]
+        let lower_cls = std.text.ascii_lower_str(wm_class)
+        if lower_cls.contains("xfce4-panel") || lower_cls.contains("xfdesktop") || lower_cls.contains("blood_notch") {
+            continue
+        }
+        let title_parts: Vec<str> = []
+        let i: u64 = 8
+        while i < parts.len() {
+            title_parts.push(parts[i].clone())
+            i += 1
+        }
+        let title = std.text.join(title_parts, " ")
+        out.push(WindowInfo {
+            id: id.clone(),
+            desktop: desktop,
+            x: x,
+            y: y,
+            w: w,
+            h: h,
+            wm_class: wm_class.clone(),
+            title: title,
+        })
+    }
+    out
+}
+
+/// Parse primary screen resolution from `xrandr --current` (falls back to 1920x1080).
+pub fn parse_xrandr_primary(output: str) -> (i64, i64) {
+    for line in output.lines() {
+        if line.contains(" connected ") && line.contains("x") {
+            let parts = line.split(" ")
+            for part in parts {
+                if part.contains("+0+0") && part.contains("x") {
+                    let dim = part.split("+")[0]
+                    let wh = dim.split("x")
+                    if wh.len() == 2 {
+                        let w_opt = blood_core.parse_leading_u64(wh[0])
+                        let h_opt = blood_core.parse_leading_u64(wh[1])
+                        if w_opt is .Some(w) && h_opt is .Some(h) && w >= 640 && h >= 480 {
+                            return (w.to_i64(), h.to_i64())
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (1920, 1080)
+}

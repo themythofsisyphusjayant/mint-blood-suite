@@ -1,0 +1,8 @@
+Package {
+    name: "blood_search"
+    entry: "blood_search.main"
+    caps: [.Fs, .Env, .Stdio, .Clock, .Process]
+    deps: [
+        Dep { name: "blood_core", source: .Path { path: "../blood_core" }, caps: [.Fs, .Env, .Stdio, .Clock] }
+    ]
+}

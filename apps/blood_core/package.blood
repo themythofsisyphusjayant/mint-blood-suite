@@ -1,0 +1,4 @@
+Package {
+    name: "blood_core"
+    caps: [.Fs, .Env, .Stdio, .Clock]
+}

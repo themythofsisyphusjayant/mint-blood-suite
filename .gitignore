@@ -1,0 +1,15 @@
+# Compiled native binaries and build outputs
+build/
+
+# Blood compiler caches and store slots
+.blood/
+.cache/
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# Local editor / OS noise
+.DS_Store
+*.swp
+*~

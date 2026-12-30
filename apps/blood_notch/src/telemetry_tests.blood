@@ -1,0 +1,54 @@
+namespace blood_notch
+
+test "parse_proc_stat and cpu_percent_between calculate utilization" {
+    let s1 = parse_proc_stat("cpu  1000 0 500 8500 0 0 0 0 0 0\n")
+    let s2 = parse_proc_stat("cpu  1200 0 600 9200 0 0 0 0 0 0\n")
+    assert s1 is .Some(_) && s2 is .Some(b)
+    if s1 is .Some(a) && s2 is .Some(b) {
+        let pct = cpu_percent_between(a, b)
+        assert pct == 30
+    }
+}
+
+test "parse_proc_meminfo extracts used percent" {
+    let mem = """
+MemTotal:       16000000 kB
+MemFree:         2000000 kB
+MemAvailable:    8000000 kB
+"""
+    let parsed = parse_proc_meminfo(mem)
+    assert parsed.total_kb == 16000000
+    assert parsed.used_kb == 8000000
+    assert parsed.percent == 50
+}
+
+test "parse_media_line handles playing and empty output" {
+    let m1 = parse_media_line("Playing\tDaft Punk\tInstant Crush")
+    assert m1.playing && m1.artist == "Daft Punk" && m1.title == "Instant Crush"
+
+    let m2 = parse_media_line("")
+    assert !m2.playing && m2.status == "Stopped"
+}
+
+test "format_collapsed_pill prioritizes playing media" {
+    let snap = NotchSnapshot {
+        clock: "14:25",
+        date: "Wed 30 Dec",
+        cpu_percent: 22,
+        mem: MemInfo { total_kb: 100, available_kb: 50, used_kb: 50, percent: 50 },
+        battery: BatteryInfo { present: true, percent: 84, status: "Discharging" },
+        media: MediaInfo { playing: true, status: "Playing", artist: "Artist", title: "Midnight City" },
+        notifications: [],
+    }
+    assert format_collapsed_pill(snap) == "♫ Midnight City · 14:25"
+}
+
+test "notifications queue persists with MemFs" {
+    provide { std.sys.MemFs } {
+        let items: Vec<NotchNotification> = []
+        items.push(NotchNotification { app: "System", summary: "Build complete" })
+        save_notifications("/data/notifs.json", items)?
+        let loaded = load_notifications("/data/notifs.json")
+        assert loaded.len() == 1 && loaded[0].summary == "Build complete"
+    }
+}

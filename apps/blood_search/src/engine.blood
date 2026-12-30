@@ -1,0 +1,615 @@
+namespace blood_search
+
+@derive(std.Json, Eq, Show)
+pub struct SearchItem {
+    pub kind: str,
+    pub title: str,
+    pub subtitle: str,
+    pub action: str,
+    pub icon: str,
+    pub score: i64,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ClipEntry {
+    pub text: str,
+    pub app: str,
+    pub timestamp: str,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct CalcResult {
+    pub expr: str,
+    pub value: str,
+    pub ok: bool,
+}
+
+/// Strip XDG .desktop Exec field codes like %f, %F, %u, %U, %i, %c, %k.
+pub fn clean_desktop_exec(raw: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(raw.len())
+    let i: u64 = 0
+    let n = raw.len()
+    while i < n {
+        let b = raw.byte(i)
+        if b == '%' && i + 1 < n {
+            let next = raw.byte(i + 1)
+            if next == '%' {
+                out.push_byte('%')
+                i += 2
+            } else {
+                i += 2
+            }
+        } else {
+            out.push_byte(b)
+            i += 1
+        }
+    }
+    let cleaned = out.to_str() ?? ""
+    blood_core.normalize_spaces(cleaned)
+}
+
+/// Parse a single XDG .desktop file into a SearchItem if visible and valid.
+pub fn parse_desktop_entry(content: str, fallback_name: str) -> Option<SearchItem> {
+    let in_desktop_entry = false
+    let name = ""
+    let exec_cmd = ""
+    let comment = ""
+    let icon = "application-x-executable"
+    let keywords = ""
+    let no_display = false
+    let hidden = false
+    let entry_type = "Application"
+
+    let lines = content.lines()
+    for line in lines {
+        let trimmed = line.trim()
+        if trimmed.is_empty() || trimmed.starts_with("#") {
+            continue
+        }
+        if trimmed.starts_with("[") && trimmed.ends_with("]") {
+            in_desktop_entry = trimmed == "[Desktop Entry]"
+            continue
+        }
+        if !in_desktop_entry {
+            continue
+        }
+        if trimmed.starts_with("Name=") && name.is_empty() {
+            name = trimmed[5..trimmed.len()].trim().clone()
+        } else if trimmed.starts_with("Exec=") && exec_cmd.is_empty() {
+            exec_cmd = clean_desktop_exec(trimmed[5..trimmed.len()])
+        } else if trimmed.starts_with("Comment=") && comment.is_empty() {
+            comment = trimmed[8..trimmed.len()].trim().clone()
+        } else if trimmed.starts_with("Icon=") {
+            icon = trimmed[5..trimmed.len()].trim().clone()
+        } else if trimmed.starts_with("Keywords=") {
+            keywords = trimmed[9..trimmed.len()].trim().clone()
+        } else if trimmed.starts_with("Type=") {
+            entry_type = trimmed[5..trimmed.len()].trim().clone()
+        } else if trimmed == "NoDisplay=true" {
+            no_display = true
+        } else if trimmed == "Hidden=true" {
+            hidden = true
+        }
+    }
+
+    if no_display || hidden || entry_type != "Application" || exec_cmd.is_empty() {
+        return .None
+    }
+    let final_name = if name.is_empty() { fallback_name.clone() } else { name }
+    let sub = if !comment.is_empty() {
+        comment
+    } else if !keywords.is_empty() {
+        keywords.replace(";", " ").trim()
+    } else {
+        "Application".clone()
+    }
+
+    .Some(SearchItem {
+        kind: "app",
+        title: final_name,
+        subtitle: sub,
+        action: "exec:${exec_cmd}",
+        icon: icon,
+        score: 0,
+    })
+}
+
+/// Built-in desktop commands tuned for Linux Mint Xfce.
+pub fn builtin_commands() -> Vec<SearchItem> {
+    let cmds: Vec<SearchItem> = []
+    cmds.push(SearchItem {
+        kind: "cmd",
+        title: "Tile Window Left",
+        subtitle: "Snap active window to left half (Xfwm4)",
+        action: "exec:blood_windows snap left",
+        icon: "window-new",
+        score: 0,
+    })
+    cmds.push(SearchItem {
+        kind: "cmd",
+        title: "Tile Window Right",
+        subtitle: "Snap active window to right half (Xfwm4)",
+        action: "exec:blood_windows snap right",
+        icon: "window-new",
+        score: 0,
+    })
+    cmds.push(SearchItem {
+        kind: "cmd",
+        title: "Maximize Window",
+        subtitle: "Fill usable screen respecting top notch",
+        action: "exec:blood_windows snap max",
+        icon: "view-fullscreen",
+        score: 0,
+    })
+    cmds.push(SearchItem {
+        kind: "cmd",
+        title: "Center Window (75%)",
+        subtitle: "Center active window cleanly on screen",
+        action: "exec:blood_windows snap center",
+        icon: "view-restore",
+        score: 0,
+    })
+    cmds.push(SearchItem {
+        kind: "cmd",
+        title: "Open Blood Browser",
+        subtitle: "Launch minimal WebKit2GTK browser with Blood adblock",
+        action: "exec:blood_browser_ui",
+        icon: "web-browser",
+        score: 0,
+    })
+    cmds.push(SearchItem {
+        kind: "cmd",
+        title: "Toggle Dynamic Notch",
+        subtitle: "Expand or collapse top-center notch island",
+        action: "exec:blood_notch_ui --toggle",
+        icon: "preferences-desktop-panel",
+        score: 0,
+    })
+    cmds.push(SearchItem {
+        kind: "cmd",
+        title: "Window Switcher",
+        subtitle: "Cycle or pick open windows via Blood",
+        action: "exec:blood_windows_ui",
+        icon: "preferences-system-windows",
+        score: 0,
+    })
+    cmds.push(SearchItem {
+        kind: "cmd",
+        title: "Open Terminal",
+        subtitle: "Launch xfce4-terminal",
+        action: "exec:xfce4-terminal",
+        icon: "utilities-terminal",
+        score: 0,
+    })
+    cmds.push(SearchItem {
+        kind: "cmd",
+        title: "File Manager (Thunar)",
+        subtitle: "Open home directory in Thunar",
+        action: "exec:thunar",
+        icon: "system-file-manager",
+        score: 0,
+    })
+    cmds.push(SearchItem {
+        kind: "cmd",
+        title: "Xfce Settings",
+        subtitle: "Open xfce4-settings-manager",
+        action: "exec:xfce4-settings-manager",
+        icon: "preferences-system",
+        score: 0,
+    })
+    cmds.push(SearchItem {
+        kind: "cmd",
+        title: "Reload Xfwm4",
+        subtitle: "Restart Xfce window manager cleanly",
+        action: "exec:xfwm4 --replace",
+        icon: "view-refresh",
+        score: 0,
+    })
+    cmds.push(SearchItem {
+        kind: "cmd",
+        title: "Lock Screen",
+        subtitle: "Lock session with xflock4",
+        action: "exec:xflock4",
+        icon: "system-lock-screen",
+        score: 0,
+    })
+    cmds.push(SearchItem {
+        kind: "cmd",
+        title: "Suspend",
+        subtitle: "Suspend system via systemctl",
+        action: "exec:systemctl suspend",
+        icon: "system-suspend",
+        score: 0,
+    })
+    cmds.push(SearchItem {
+        kind: "cmd",
+        title: "Power Off / Logout Dialog",
+        subtitle: "Open xfce4-session-logout",
+        action: "exec:xfce4-session-logout",
+        icon: "system-shutdown",
+        score: 0,
+    })
+    cmds
+}
+
+/// Format an f64 cleanly without noisy trailing zeros.
+pub fn format_number(val: f64) -> str {
+    let rounded = (val * 10000.0).round() / 10000.0
+    if rounded == rounded.trunc() && rounded.abs() < 900000000000000.0 {
+        let iv = rounded.to_i64()
+        "${iv}"
+    } else {
+        let raw = "${rounded}"
+        if raw.contains(".") {
+            let trimmed = raw
+            while trimmed.ends_with("0") && trimmed.len() > 1 {
+                trimmed = trimmed[0..trimmed.len() - 1].clone()
+            }
+            if trimmed.ends_with(".") {
+                trimmed = trimmed[0..trimmed.len() - 1].clone()
+            }
+            trimmed
+        } else {
+            raw
+        }
+    }
+}
+
+/// Recursive-descent arithmetic parser state.
+struct CalcParser {
+    src: str,
+    pos: u64,
+}
+
+fn skip_ws(mut p: CalcParser) {
+    while p.pos < p.src.len() {
+        let b = p.src.byte(p.pos)
+        if b == ' ' || b == '\t' {
+            p.pos += 1
+        } else {
+            break
+        }
+    }
+}
+
+fn parse_number(mut p: CalcParser) -> Option<f64> {
+    skip_ws(mut p)
+    let start = p.pos
+    let seen_digit = false
+    let seen_dot = false
+    while p.pos < p.src.len() {
+        let b = p.src.byte(p.pos)
+        if b >= '0' && b <= '9' {
+            seen_digit = true
+            p.pos += 1
+        } else if b == '.' && !seen_dot {
+            seen_dot = true
+            p.pos += 1
+        } else {
+            break
+        }
+    }
+    if !seen_digit {
+        p.pos = start
+        return .None
+    }
+    let slice = p.src[start..p.pos]
+    let val = try {
+        std.num.parse_f64(slice)?
+    } catch {
+        std.Malformed { .. } => {
+            p.pos = start
+            return .None
+        }
+    }
+    .Some(val)
+}
+
+fn parse_primary(mut p: CalcParser) -> Option<f64> {
+    skip_ws(mut p)
+    if p.pos >= p.src.len() {
+        return .None
+    }
+    let b = p.src.byte(p.pos)
+    if b == '(' {
+        p.pos += 1
+        let val = parse_expr(mut p)?
+        skip_ws(mut p)
+        if p.pos >= p.src.len() || p.src.byte(p.pos) != ')' {
+            return .None
+        }
+        p.pos += 1
+        return .Some(val)
+    }
+    if b == '-' {
+        p.pos += 1
+        let inner = parse_primary(mut p)?
+        return .Some(-inner)
+    }
+    if b == '+' {
+        p.pos += 1
+        return parse_primary(mut p)
+    }
+    parse_number(mut p)
+}
+
+fn parse_power(mut p: CalcParser) -> Option<f64> {
+    let base = parse_primary(mut p)?
+    skip_ws(mut p)
+    if p.pos < p.src.len() && p.src.byte(p.pos) == '^' {
+        p.pos += 1
+        let exp = parse_power(mut p)?
+        return .Some(std.f64.pow(base, exp))
+    }
+    .Some(base)
+}
+
+fn parse_term(mut p: CalcParser) -> Option<f64> {
+    let acc = parse_power(mut p)?
+    loop {
+        skip_ws(mut p)
+        if p.pos >= p.src.len() {
+            break
+        }
+        let b = p.src.byte(p.pos)
+        if b == '*' {
+            p.pos += 1
+            let rhs = parse_power(mut p)?
+            acc = acc * rhs
+        } else if b == '/' {
+            p.pos += 1
+            let rhs = parse_power(mut p)?
+            if rhs == 0.0 {
+                return .None
+            }
+            acc = acc / rhs
+        } else if b == '%' {
+            p.pos += 1
+            let rhs = parse_power(mut p)?
+            if rhs == 0.0 {
+                return .None
+            }
+            acc = acc % rhs
+        } else {
+            break
+        }
+    }
+    .Some(acc)
+}
+
+fn parse_expr(mut p: CalcParser) -> Option<f64> {
+    let acc = parse_term(mut p)?
+    loop {
+        skip_ws(mut p)
+        if p.pos >= p.src.len() {
+            break
+        }
+        let b = p.src.byte(p.pos)
+        if b == '+' {
+            p.pos += 1
+            let rhs = parse_term(mut p)?
+            acc = acc + rhs
+        } else if b == '-' {
+            p.pos += 1
+            let rhs = parse_term(mut p)?
+            acc = acc - rhs
+        } else {
+            break
+        }
+    }
+    .Some(acc)
+}
+
+/// Evaluate quick natural answers like "20% off 150", "72 F to C", or math expressions.
+pub fn eval_query(raw: str) -> CalcResult {
+    let trimmed = raw.trim()
+    if trimmed.is_empty() {
+        return CalcResult { expr: trimmed.clone(), value: "", ok: false }
+    }
+    let expr = if trimmed.starts_with("=") {
+        trimmed[1..trimmed.len()].trim()
+    } else {
+        trimmed
+    }
+    let lower = std.text.ascii_lower_str(expr)
+
+    // Pattern: "<N>% off <M>"
+    if lower.contains("% off ") {
+        let parts = lower.split("% off ")
+        if parts.len() == 2 {
+            let pct_opt: Option<f64> = try { Option.Some(std.num.parse_f64(parts[0].trim())?) } catch { std.Malformed { .. } => .None }
+            let base_opt: Option<f64> = try { Option.Some(std.num.parse_f64(parts[1].trim())?) } catch { std.Malformed { .. } => .None }
+            if pct_opt is .Some(pct) && base_opt is .Some(base) {
+                let res = base * (1.0 - pct / 100.0)
+                return CalcResult { expr: expr.clone(), value: format_number(res), ok: true }
+            }
+        }
+    }
+
+    // Pattern: "<N>% of <M>"
+    if lower.contains("% of ") {
+        let parts = lower.split("% of ")
+        if parts.len() == 2 {
+            let pct_opt: Option<f64> = try { Option.Some(std.num.parse_f64(parts[0].trim())?) } catch { std.Malformed { .. } => .None }
+            let base_opt: Option<f64> = try { Option.Some(std.num.parse_f64(parts[1].trim())?) } catch { std.Malformed { .. } => .None }
+            if pct_opt is .Some(pct) && base_opt is .Some(base) {
+                let res = base * (pct / 100.0)
+                return CalcResult { expr: expr.clone(), value: format_number(res), ok: true }
+            }
+        }
+    }
+
+    // Simple unit conversions: "<N> <unit> to <unit>"
+    if lower.contains(" to ") {
+        let parts = lower.split(" to ")
+        if parts.len() == 2 {
+            let lhs = parts[0].trim()
+            let dst = parts[1].trim()
+            let tokens = lhs.split(" ")
+            if tokens.len() == 2 {
+                let num_opt: Option<f64> = try { Option.Some(std.num.parse_f64(tokens[0].trim())?) } catch { std.Malformed { .. } => .None }
+                let src_u = tokens[1].trim()
+                if num_opt is .Some(v) {
+                    if src_u == "f" && dst == "c" {
+                        let c = (v - 32.0) * 5.0 / 9.0
+                        return CalcResult { expr: expr.clone(), value: "${format_number(c)} C", ok: true }
+                    }
+                    if src_u == "c" && dst == "f" {
+                        let f = v * 9.0 / 5.0 + 32.0
+                        return CalcResult { expr: expr.clone(), value: "${format_number(f)} F", ok: true }
+                    }
+                    if src_u == "km" && (dst == "mi" || dst == "miles") {
+                        return CalcResult { expr: expr.clone(), value: "${format_number(v * 0.621371)} mi", ok: true }
+                    }
+                    if (src_u == "mi" || src_u == "miles") && dst == "km" {
+                        return CalcResult { expr: expr.clone(), value: "${format_number(v * 1.60934)} km", ok: true }
+                    }
+                    if src_u == "kg" && (dst == "lb" || dst == "lbs") {
+                        return CalcResult { expr: expr.clone(), value: "${format_number(v * 2.20462)} lb", ok: true }
+                    }
+                    if (src_u == "lb" || src_u == "lbs") && dst == "kg" {
+                        return CalcResult { expr: expr.clone(), value: "${format_number(v / 2.20462)} kg", ok: true }
+                    }
+                }
+            }
+        }
+    }
+
+    // Require at least one operator or explicit "=" so plain numbers/words aren't mislabeled.
+    let has_op = expr.contains("+") || expr.contains("-") || expr.contains("*") || expr.contains("/") || expr.contains("%") || expr.contains("^")
+    if !has_op && !trimmed.starts_with("=") {
+        return CalcResult { expr: expr.clone(), value: "", ok: false }
+    }
+
+    let parser = CalcParser { src: expr.clone(), pos: 0 }
+    let val_opt = parse_expr(mut parser)
+    skip_ws(mut parser)
+    if val_opt is .Some(val) && parser.pos == parser.src.len() {
+        CalcResult { expr: expr.clone(), value: format_number(val), ok: true }
+    } else {
+        CalcResult { expr: expr.clone(), value: "", ok: false }
+    }
+}
+
+/// Filter out known password managers so clipboard history never captures secrets.
+pub fn is_sensitive_source(app_name: str) -> bool {
+    let lower = std.text.ascii_lower_str(app_name)
+    lower.contains("keepass") || lower.contains("bitwarden") || lower.contains("1password") || lower.contains("passphrase") || lower.contains("gnome-keyring")
+}
+
+/// Rank and filter items against query, returning top `limit` sorted by descending score.
+pub fn rank_items(items: Vec<SearchItem>, query: str, limit: u64) -> Vec<SearchItem> {
+    let q = query.trim()
+    let scored: Vec<SearchItem> = []
+    for item in items {
+        if q.is_empty() {
+            scored.push(SearchItem {
+                kind: item.kind.clone(),
+                title: item.title.clone(),
+                subtitle: item.subtitle.clone(),
+                action: item.action.clone(),
+                icon: item.icon.clone(),
+                score: 100 + item.score,
+            })
+        } else {
+            let m_title = blood_core.fuzzy_score(q, item.title)
+            let m_sub = blood_core.fuzzy_score(q, item.subtitle)
+            if m_title.matched || m_sub.matched {
+                let best = std.num.max(m_title.score, m_sub.score / 2)
+                scored.push(SearchItem {
+                    kind: item.kind.clone(),
+                    title: item.title.clone(),
+                    subtitle: item.subtitle.clone(),
+                    action: item.action.clone(),
+                    icon: item.icon.clone(),
+                    score: best + item.score,
+                })
+            }
+        }
+    }
+
+    scored.sort_by { a, b =>
+        if a.score > b.score { Ordering.Less }
+        else if a.score < b.score { Ordering.Greater }
+        else { Ordering.Equal }
+    }
+
+    if scored.len() > limit {
+        scored.slice(0, limit)
+    } else {
+        scored
+    }
+}
+
+/// Scan a directory of .desktop files (ignoring missing directories).
+pub fn scan_desktop_dir(dir: str) -> Vec<SearchItem> needs { std.sys.Fs } {
+    let out: Vec<SearchItem> = []
+    let entries = try {
+        std.sys.Fs.list(dir)?
+    } catch {
+        std.sys.IoError { .. } => return out,
+    }
+    for entry in entries {
+        let name = entry.name.clone()
+        if !name.ends_with(".desktop") {
+            continue
+        }
+        let path = std.path.join(dir, name)
+        let text = blood_core.read_text_or(path, "")
+        if text.is_empty() {
+            continue
+        }
+        let base = name[0..name.len() - 8].clone()
+        if parse_desktop_entry(text, base) is .Some(item) {
+            out.push(item)
+        }
+    }
+    out
+}
+
+/// Load saved clipboard entries from XDG data dir.
+pub fn load_clipboard(path: str) -> Vec<ClipEntry> needs { std.sys.Fs } {
+    let raw = blood_core.read_text_or(path, "[]")
+    try {
+        std.json.decode<Vec<ClipEntry>>(raw)?
+    } catch {
+        std.json.Bad { .. } => [],
+    }
+}
+
+/// Save clipboard entries atomically.
+pub fn save_clipboard(path: str, entries: Vec<ClipEntry>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let parent = try { std.path.parent(path)? } catch { NotFound => "." }
+    blood_core.ensure_dir(parent)?
+    let encoded = std.json.encode(entries)
+    std.sys.write_text(path, encoded)?
+}
+
+/// Scan top-level files inside a user folder up to a cap.
+pub fn scan_folder_shallow(dir: str, mut out: Vec<SearchItem>, max_entries: u64) needs { std.sys.Fs } {
+    let entries = try {
+        std.sys.Fs.list(dir)?
+    } catch {
+        std.sys.IoError { .. } => return,
+    }
+    let count: u64 = 0
+    for entry in entries {
+        if count >= max_entries {
+            break
+        }
+        let name = entry.name.clone()
+        if name.starts_with(".") {
+            continue
+        }
+        let full = std.path.join(dir, name)
+        out.push(SearchItem {
+            kind: "file",
+            title: name,
+            subtitle: dir.clone(),
+            action: "exec:xdg-open \"${full}\"",
+            icon: "text-x-generic",
+            score: 0,
+        })
+        count += 1
+    }
+}

@@ -1,0 +1,84 @@
+namespace blood_search
+
+test "parse_desktop_entry parses valid entry and strips field codes" {
+    let sample = """
+[Desktop Entry]
+Type=Application
+Name=Mozilla Firefox
+Comment=Browse the Web
+Exec=/usr/bin/firefox %u
+Icon=firefox
+Keywords=internet;browser;
+"""
+    let item_opt = parse_desktop_entry(sample, "firefox")
+    assert item_opt is .Some(_)
+    if item_opt is .Some(item) {
+        assert item.title == "Mozilla Firefox"
+        assert item.subtitle == "Browse the Web"
+        assert item.action == "exec:/usr/bin/firefox"
+        assert item.icon == "firefox"
+    }
+}
+
+test "parse_desktop_entry skips NoDisplay entries" {
+    let hidden = """
+[Desktop Entry]
+Type=Application
+Name=Helper
+Exec=/usr/bin/helper
+NoDisplay=true
+"""
+    assert parse_desktop_entry(hidden, "helper") is .None
+}
+
+test "eval_query calculates math and conversions" {
+    let r1 = eval_query("(12 + 8) * 3 / 2")
+    assert r1.ok && r1.value == "30"
+
+    let r2 = eval_query("20% off 150")
+    assert r2.ok && r2.value == "120"
+
+    let r3 = eval_query("25% of 200")
+    assert r3.ok && r3.value == "50"
+
+    let r4 = eval_query("72 F to C")
+    assert r4.ok && r4.value == "22.2222 C"
+
+    let r5 = eval_query("10 km to mi")
+    assert r5.ok && r5.value == "6.2137 mi"
+
+    let r6 = eval_query("firefox")
+    assert !r6.ok
+}
+
+test "eval_query safely rejects division by zero" {
+    let r = eval_query("10 / 0")
+    assert !r.ok
+}
+
+test "is_sensitive_source skips password managers" {
+    assert is_sensitive_source("KeePassXC")
+    assert is_sensitive_source("Bitwarden")
+    assert !is_sensitive_source("Xfce4-terminal")
+}
+
+test "rank_items sorts highest fuzzy score first" {
+    let items: Vec<SearchItem> = []
+    items.push(SearchItem { kind: "app", title: "GNU Image Manipulation", subtitle: "Paint", action: "exec:gimp", icon: "gimp", score: 0 })
+    items.push(SearchItem { kind: "app", title: "Terminal", subtitle: "Shell", action: "exec:xfce4-terminal", icon: "term", score: 0 })
+    items.push(SearchItem { kind: "app", title: "Termite", subtitle: "Old term", action: "exec:termite", icon: "term", score: 0 })
+    let ranked = rank_items(items, "terminal", 5)
+    assert ranked.len() == 1
+    assert ranked[0].title == "Terminal"
+}
+
+test "clipboard store persists with MemFs" {
+    provide { std.sys.MemFs } {
+        let entries: Vec<ClipEntry> = []
+        entries.push(ClipEntry { text: "hello blood", app: "Terminal", timestamp: "12:00" })
+        save_clipboard("/data/clip.json", entries)?
+        let loaded = load_clipboard("/data/clip.json")
+        assert loaded.len() == 1
+        assert loaded[0].text == "hello blood"
+    }
+}

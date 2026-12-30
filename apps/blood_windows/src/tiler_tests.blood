@@ -1,0 +1,64 @@
+namespace blood_windows
+
+test "snap_rect computes exact left and right halves respecting top notch strut" {
+    let wa = default_work_area(1920, 1080)
+    let left_opt = snap_rect(wa, "left")
+    let right_opt = snap_rect(wa, "right")
+    assert left_opt is .Some(_)
+    assert right_opt is .Some(_)
+    if left_opt is .Some(l) && right_opt is .Some(r) {
+        assert l.x == 10 && l.y == 52
+        assert l.w == 945 && l.h == 1018
+        assert r.x == 965 && r.y == 52
+        assert r.w == 945 && r.h == 1018
+    }
+}
+
+test "snap_rect supports quarters, thirds, center, and max" {
+    let wa = default_work_area(1920, 1080)
+    assert snap_rect(wa, "top-left") is .Some(_)
+    assert snap_rect(wa, "bottom-right") is .Some(_)
+    assert snap_rect(wa, "left-third") is .Some(_)
+    assert snap_rect(wa, "center-third") is .Some(_)
+    assert snap_rect(wa, "right-third") is .Some(_)
+    assert snap_rect(wa, "center") is .Some(_)
+    assert snap_rect(wa, "max") is .Some(_)
+    assert snap_rect(wa, "bogus") is .None
+}
+
+test "tile_rects master-stack fills usable area cleanly" {
+    let wa = default_work_area(1920, 1080)
+    let rects = tile_rects(wa, 3, "master-stack")
+    assert rects.len() == 3
+    assert rects[0].w > rects[1].w
+    assert rects[1].x == rects[2].x
+    assert rects[1].y < rects[2].y
+}
+
+test "tile_rects grid and columns return requested window count" {
+    let wa = default_work_area(1920, 1080)
+    assert tile_rects(wa, 4, "grid").len() == 4
+    assert tile_rects(wa, 3, "columns").len() == 3
+}
+
+test "parse_wmctrl_list filters panels and extracts window fields" {
+    let sample = """
+0x01400003 -1 0    0    1920 32   xfce4-panel.Xfce4-panel host xfce4-panel
+0x02a00007  0 100  100  1200 800  Navigator.firefox       host GitHub - Blood
+0x03200011  0 200  120  900  600  xfce4-terminal.Xfce4-terminal host dev@mint
+"""
+    let wins = parse_wmctrl_list(sample)
+    assert wins.len() == 2
+    assert wins[0].id == "0x02a00007"
+    assert wins[0].title == "GitHub - Blood"
+    assert wins[1].wm_class == "xfce4-terminal.Xfce4-terminal"
+}
+
+test "parse_xrandr_primary reads connected primary dimensions" {
+    let xr = """
+Screen 0: minimum 320 x 200, current 2560 x 1440, maximum 16384 x 16384
+DP-1 connected primary 2560x1440+0+0 (normal left inverted right x axis y axis) 597mm x 336mm
+"""
+    let (w, h) = parse_xrandr_primary(xr)
+    assert w == 2560 && h == 1440
+}

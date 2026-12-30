@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Blood Windows
+Comment=Xfwm4 window switcher and snap-zone HUD powered by Blood
+Exec=@BIN_DIR@/blood_windows_ui
+Icon=preferences-system-windows
+Terminal=false
+Categories=Utility;DesktopSettings;

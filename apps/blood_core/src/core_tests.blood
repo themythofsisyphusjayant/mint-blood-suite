@@ -1,0 +1,41 @@
+namespace blood_core
+
+test "fuzzy_score ranks exact > prefix > substring > subsequence" {
+    let exact = fuzzy_score("firefox", "Firefox")
+    let prefix = fuzzy_score("fire", "Firefox Browser")
+    let sub = fuzzy_score("fox", "Mozilla Firefox")
+    let subseq = fuzzy_score("mff", "Mozilla Firefox")
+    let miss = fuzzy_score("zzz", "Firefox")
+
+    assert exact.matched && exact.score == 10000
+    assert prefix.matched && prefix.score > sub.score
+    assert sub.matched && sub.score > subseq.score
+    assert subseq.matched && subseq.score > 0
+    assert !miss.matched
+}
+
+test "fuzzy_score handles empty query" {
+    let m = fuzzy_score("", "Terminal")
+    assert m.matched && m.score == 1
+}
+
+test "json_escape escapes control chars and quotes" {
+    let got = json_escape("a\"b\\c\nd\te")
+    assert got == "a\\\"b\\\\c\\nd\\te"
+}
+
+test "normalize_spaces collapses whitespace" {
+    assert normalize_spaces("  hello   \t  world \n ") == "hello world"
+}
+
+test "format_bytes_iec formats units" {
+    assert format_bytes_iec(512) == "512 B"
+    assert format_bytes_iec(2048) == "2 KiB"
+    assert format_bytes_iec(1572864) == "1.5 MiB"
+    assert format_bytes_iec(2147483648) == "2.0 GiB"
+}
+
+test "parse_leading_u64 parses numeric prefixes" {
+    assert parse_leading_u64("  4290 kB") == .Some(4290)
+    assert parse_leading_u64("abc") == .None
+}

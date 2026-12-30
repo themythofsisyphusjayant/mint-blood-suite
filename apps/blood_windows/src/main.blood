@@ -1,0 +1,184 @@
+namespace blood_windows
+
+fn run_cmd_args(program: str, args: Vec<str>) -> str needs { std.sys.Process } {
+    try {
+        let cmd = std.sys.command(program)
+        cmd.args = args.clone()
+        let out = std.sys.Process.run(cmd)?
+        out.stdout.clone()
+    } catch {
+        std.sys.IoError { .. } => "",
+        std.sys.Nonzero { .. } => "",
+    }
+}
+
+fn detect_work_area() -> WorkArea needs { std.sys.Process } {
+    let xr = run_cmd_args("xrandr", ["--current"])
+    let (w, h) = parse_xrandr_primary(xr)
+    default_work_area(w, h)
+}
+
+fn list_windows_live() -> Vec<WindowInfo> needs { std.sys.Process } {
+    let raw = run_cmd_args("wmctrl", ["-l", "-G", "-x"])
+    parse_wmctrl_list(raw)
+}
+
+fn apply_rect(win_id: str, r: Rect) needs { std.sys.Process } {
+    let geom = format_wmctrl_geometry(r)
+    if win_id == ":ACTIVE:" {
+        let _ = run_cmd_args("wmctrl", ["-r", ":ACTIVE:", "-b", "remove,maximized_vert,maximized_horz"])
+        let _ = run_cmd_args("wmctrl", ["-r", ":ACTIVE:", "-e", geom])
+    } else {
+        // Clear maximized state so Xfwm4 allows exact move/resize.
+        let _ = run_cmd_args("wmctrl", ["-i", "-r", win_id.clone(), "-b", "remove,maximized_vert,maximized_horz"])
+        let _ = run_cmd_args("wmctrl", ["-i", "-r", win_id.clone(), "-e", geom])
+    }
+}
+
+fn print_usage() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let msg = """
+blood_windows — Xfwm4 window tiler & switcher engine for Linux Mint Xfce
+
+Usage:
+  blood_windows list                         List open user windows (JSON)
+  blood_windows zones                        List snap zone names (JSON)
+  blood_windows rect <zone> [WxH]            Compute exact rect for zone (JSON)
+  blood_windows snap <zone> [window-id]      Snap active (or given) window via wmctrl
+  blood_windows tile [master-stack|grid|cols] Tile all open windows on current workspace
+  blood_windows focus <window-id>            Focus window via wmctrl
+  blood_windows next                         Focus next window
+  blood_windows prev                         Focus previous window
+"""
+    std.sys.Stdio.write_out(msg)?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            run_cli()?
+            0u8
+        } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("blood_windows: I/O error")
+                1u8
+            }
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("blood_windows: invalid input")
+                1u8
+            }
+        }
+    }
+}
+
+fn run_cli() needs { std.sys.Env, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let args = std.os.args()
+    if args.len() == 0 {
+        print_usage()?
+        return
+    }
+    let cmd = args[0]
+
+    if cmd == "zones" {
+        std.sys.Stdio.write_out("${std.json.encode(snap_zones())}\n")?
+        return
+    }
+
+    if cmd == "list" {
+        let wins = list_windows_live()
+        std.sys.Stdio.write_out("${std.json.encode(wins)}\n")?
+        return
+    }
+
+    if cmd == "rect" {
+        if args.len() < 2 {
+            print_usage()?
+            return
+        }
+        let wa = if args.len() >= 3 && args[2].contains("x") {
+            let parts = args[2].split("x")
+            let w_opt = blood_core.parse_leading_u64(parts[0])
+            let h_opt: Option<u64> = if parts.len() > 1 { blood_core.parse_leading_u64(parts[1]) } else { Option.None }
+            if w_opt is .Some(w) && h_opt is .Some(h) {
+                default_work_area(w.to_i64(), h.to_i64())
+            } else {
+                detect_work_area()
+            }
+        } else {
+            detect_work_area()
+        }
+        if snap_rect(wa, args[1]) is .Some(r) {
+            std.sys.Stdio.write_out("${std.json.encode(r)}\n")?
+        } else {
+            std.sys.Stdio.eprintln("blood_windows: unknown zone '${args[1]}'")
+        }
+        return
+    }
+
+    if cmd == "snap" {
+        if args.len() < 2 {
+            print_usage()?
+            return
+        }
+        let wa = detect_work_area()
+        if snap_rect(wa, args[1]) is .Some(r) {
+            let target = if args.len() >= 3 { args[2] } else { ":ACTIVE:" }
+            apply_rect(target, r)
+            std.sys.Stdio.write_out("${std.json.encode(r)}\n")?
+        } else {
+            std.sys.Stdio.eprintln("blood_windows: unknown zone '${args[1]}'")
+        }
+        return
+    }
+
+    if cmd == "tile" {
+        let layout = if args.len() >= 2 { args[1] } else { "master-stack" }
+        let wa = detect_work_area()
+        let wins = list_windows_live()
+        let rects = tile_rects(wa, wins.len(), layout)
+        let i: u64 = 0
+        while i < wins.len() && i < rects.len() {
+            apply_rect(wins[i].id, rects[i])
+            i += 1
+        }
+        std.sys.Stdio.write_out("${std.json.encode(rects)}\n")?
+        return
+    }
+
+    if cmd == "focus" {
+        if args.len() >= 2 {
+            let _ = run_cmd_args("wmctrl", ["-i", "-a", args[1].clone()])
+        }
+        return
+    }
+
+    if cmd == "next" || cmd == "prev" {
+        let wins = list_windows_live()
+        if wins.len() == 0 {
+            return
+        }
+        let active_raw = run_cmd_args("xdotool", ["getactivewindow"]).trim().clone()
+        let idx: u64 = 0
+        let found = false
+        let i: u64 = 0
+        while i < wins.len() {
+            if !active_raw.is_empty() && wins[i].id.contains(active_raw) {
+                idx = i
+                found = true
+                break
+            }
+            i += 1
+        }
+        let next_idx: u64 = if !found {
+            0
+        } else if cmd == "next" {
+            (idx + 1) % wins.len()
+        } else {
+            if idx == 0 { wins.len() - 1 } else { idx - 1 }
+        }
+        let _ = run_cmd_args("wmctrl", ["-i", "-a", wins[next_idx].id.clone()])
+        std.sys.Stdio.write_out("${std.json.encode(wins[next_idx])}\n")?
+        return
+    }
+
+    print_usage()?
+}

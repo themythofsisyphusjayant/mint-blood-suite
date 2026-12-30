@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Blood Notch
+Comment=Top-center Dynamic Notch / Island overlay powered by Blood
+Exec=@BIN_DIR@/blood_notch_ui
+Terminal=false
+OnlyShowIn=XFCE;
+X-GNOME-Autostart-enabled=true

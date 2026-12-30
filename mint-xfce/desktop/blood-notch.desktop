@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Blood Notch
+Comment=Toggle Dynamic Notch / Island overlay powered by Blood
+Exec=@BIN_DIR@/blood_notch_ui --toggle
+Icon=preferences-desktop-panel
+Terminal=false
+Categories=Utility;

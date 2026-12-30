@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Blood Browser
+Comment=Minimal WebKit2GTK browser with Blood adblock, bangs, bookmarks, and history
+Exec=@BIN_DIR@/blood_browser_ui %u
+Icon=web-browser
+Terminal=false
+Categories=Network;WebBrowser;
+MimeType=x-scheme-handler/http;x-scheme-handler/https;

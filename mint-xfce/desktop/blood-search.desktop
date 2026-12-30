@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Blood Search
+Comment=Spotlight-style keyboard launcher powered by Blood
+Exec=@BIN_DIR@/blood_search_ui
+Icon=system-search
+Terminal=false
+Categories=Utility;

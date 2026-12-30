@@ -1,0 +1,206 @@
+namespace blood_core
+
+@derive(std.Json, Eq, Show)
+pub struct FuzzyMatch {
+    pub score: i64,
+    pub matched: bool,
+}
+
+/// Score a fuzzy subsequence query against a target string (case-insensitive ASCII).
+/// Rewards consecutive matches, word-boundary starts, prefix matches, and shorter targets.
+pub fn fuzzy_score(query: str, target: str) -> FuzzyMatch {
+    let q = std.text.ascii_lower_str(query.trim())
+    if q.is_empty() {
+        return FuzzyMatch { score: 1, matched: true }
+    }
+    let t = std.text.ascii_lower_str(target)
+    if t.is_empty() {
+        return FuzzyMatch { score: 0, matched: false }
+    }
+
+    // Exact match gets top priority.
+    if t == q {
+        return FuzzyMatch { score: 10000, matched: true }
+    }
+
+    // Contiguous substring bonus.
+    let sub_bonus: i64 = try {
+        let pos = t.find(q)?
+        if pos == 0 {
+            2500 - t.len().to_i64()
+        } else {
+            1500 - pos.to_i64() * 5 - t.len().to_i64()
+        }
+    } catch {
+        NotFound => 0,
+    }
+    if sub_bonus > 0 {
+        return FuzzyMatch { score: sub_bonus, matched: true }
+    }
+
+    // Subsequence scan with boundary and streak bonuses.
+    let qi: u64 = 0
+    let ti: u64 = 0
+    let score: i64 = 0
+    let streak: i64 = 0
+    let qlen = q.len()
+    let tlen = t.len()
+
+    while qi < qlen && ti < tlen {
+        let qb = q.byte(qi)
+        let tb = t.byte(ti)
+        if qb == tb {
+            streak += 1
+            score += 10 + streak * 8
+            if ti == 0 {
+                score += 25
+            } else {
+                let prev = t.byte(ti - 1)
+                if prev == ' ' || prev == '-' || prev == '_' || prev == '/' || prev == '.' {
+                    score += 18
+                }
+            }
+            qi += 1
+        } else {
+            streak = 0
+            score -= 1
+        }
+        ti += 1
+    }
+
+    if qi == qlen {
+        let final_score = std.num.max(1i64, score - tlen.to_i64())
+        FuzzyMatch { score: final_score, matched: true }
+    } else {
+        FuzzyMatch { score: 0, matched: false }
+    }
+}
+
+/// Escape a string for safe JSON output inside double quotes.
+pub fn json_escape(input: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(input.len() + 8)
+    let i: u64 = 0
+    let n = input.len()
+    while i < n {
+        let b = input.byte(i)
+        if b == '"' {
+            out.push_str("\\\"")
+        } else if b == '\\' {
+            out.push_str("\\\\")
+        } else if b == '\n' {
+            out.push_str("\\n")
+        } else if b == '\r' {
+            out.push_str("\\r")
+        } else if b == '\t' {
+            out.push_str("\\t")
+        } else if b < 32 {
+            out.push_byte(' ')
+        } else {
+            out.push_byte(b)
+        }
+        i += 1
+    }
+    out.to_str() ?? ""
+}
+
+/// Trim whitespace and collapse runs of spaces/tabs to a single space.
+pub fn normalize_spaces(input: str) -> str {
+    let trimmed = input.trim()
+    let out = std.bytes.Bytes.with_capacity(trimmed.len())
+    let in_space = false
+    let i: u64 = 0
+    let n = trimmed.len()
+    while i < n {
+        let b = trimmed.byte(i)
+        if b == ' ' || b == '\t' || b == '\n' || b == '\r' {
+            if !in_space {
+                out.push_byte(' ')
+                in_space = true
+            }
+        } else {
+            out.push_byte(b)
+            in_space = false
+        }
+        i += 1
+    }
+    out.to_str() ?? ""
+}
+
+/// Resolve the user's XDG data directory for mint-blood-suite.
+pub fn data_dir() -> str needs { std.sys.Env } {
+    let xdg = std.sys.Env.var("XDG_DATA_HOME") ?? ""
+    if !xdg.is_empty() {
+        return std.path.join(xdg, "mint-blood-suite")
+    }
+    let home = std.sys.Env.var("HOME") ?? "/tmp"
+    std.path.join(home, ".local/share/mint-blood-suite")
+}
+
+/// Resolve the user's XDG config directory for mint-blood-suite.
+pub fn config_dir() -> str needs { std.sys.Env } {
+    let xdg = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
+    if !xdg.is_empty() {
+        return std.path.join(xdg, "mint-blood-suite")
+    }
+    let home = std.sys.Env.var("HOME") ?? "/tmp"
+    std.path.join(home, ".config/mint-blood-suite")
+}
+
+/// Ensure a directory exists, ignoring if already present.
+pub fn ensure_dir(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(path)? {
+        std.sys.Fs.make_dir_all(path)?
+    }
+}
+
+/// Read text from a file, returning fallback if missing or unreadable.
+pub fn read_text_or(path: str, fallback: str) -> str needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.read_text(path)?
+    } catch {
+        std.sys.IoError { .. } => fallback,
+        std.Malformed { .. } => fallback,
+    }
+}
+
+/// Format bytes into a human-readable string (e.g. 1.5 GiB).
+pub fn format_bytes_iec(bytes: u64) -> str {
+    let gib: u64 = 1073741824
+    let mib: u64 = 1048576
+    let kib: u64 = 1024
+    if bytes >= gib {
+        let whole = bytes / gib
+        let tenths = ((bytes % gib) * 10) / gib
+        "${whole}.${tenths} GiB"
+    } else if bytes >= mib {
+        let whole = bytes / mib
+        let tenths = ((bytes % mib) * 10) / mib
+        "${whole}.${tenths} MiB"
+    } else if bytes >= kib {
+        let whole = bytes / kib
+        "${whole} KiB"
+    } else {
+        "${bytes} B"
+    }
+}
+
+/// Parse an unsigned integer from a leading run of ASCII digits.
+pub fn parse_leading_u64(s: str) -> Option<u64> {
+    let t = s.trim()
+    let i: u64 = 0
+    let n = t.len()
+    let seen = false
+    let acc: u64 = 0
+    while i < n {
+        let b = t.byte(i)
+        if b >= '0' && b <= '9' {
+            seen = true
+            let d = (b - '0').to_u64()
+            acc = acc * 10 + d
+            i += 1
+        } else {
+            break
+        }
+    }
+    if seen { .Some(acc) } else { Option.None }
+}

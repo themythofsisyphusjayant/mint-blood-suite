@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Blood Clipboard Watcher
+Comment=Records clipboard history for blood_search (skips password managers)
+Exec=@BIN_DIR@/blood_search_ui --watch-clip
+Terminal=false
+OnlyShowIn=XFCE;
+X-GNOME-Autostart-enabled=true

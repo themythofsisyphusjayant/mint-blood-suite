@@ -1,0 +1,38 @@
+{
+  "suite": "mint-blood-suite",
+  "version": "1.0.0",
+  "theme": {
+    "accent": "#c0392b",
+    "accent_glow": "#e74c3c",
+    "bg": "#111216",
+    "surface": "#1a1c23",
+    "surface_alt": "#232630",
+    "text": "#eceff4",
+    "muted": "#8e95a8",
+    "radius": 18
+  },
+  "search": {
+    "hotkey": "<Alt>space",
+    "max_results": 10,
+    "max_clipboard_items": 50
+  },
+  "windows": {
+    "gap": 10,
+    "top_strut": 42,
+    "bottom_strut": 0,
+    "left_strut": 0,
+    "right_strut": 0
+  },
+  "notch": {
+    "width_collapsed": 210,
+    "height_collapsed": 34,
+    "width_expanded": 430,
+    "height_expanded": 168,
+    "poll_ms": 1000
+  },
+  "browser": {
+    "home_url": "https://duckduckgo.com",
+    "search_template": "https://duckduckgo.com/?q={query}",
+    "adblock_enabled": true
+  }
+}

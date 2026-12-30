@@ -1,0 +1,10 @@
+Workspace {
+    members: [
+        "apps/blood_core",
+        "apps/blood_search",
+        "apps/blood_windows",
+        "apps/blood_browser",
+        "apps/blood_notch",
+    ]
+    toolchain: "0.0.28"
+}
