@@ -1,0 +1,94 @@
+namespace blood_browser
+
+@derive(std.Json, Eq, Show)
+pub struct PaletteItem {
+    pub kind: str,
+    pub title: str,
+    pub subtitle: str,
+    pub action: str,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct DownloadEntry {
+    pub filename: str,
+    pub url: str,
+    pub status: str,
+}
+
+/// Unified Ctrl+K command palette entries combining open tabs, bookmarks, history, and actions.
+pub fn build_palette(query: str, tabs: Vec<str>, bookmarks: Vec<Bookmark>, history: Vec<HistoryEntry>, limit: u64) -> Vec<PaletteItem> {
+    let q = query.trim()
+    let all: Vec<PaletteItem> = [
+        PaletteItem { kind: "action", title: "Toggle Dark Mode CSS", subtitle: "Ctrl+Shift+D", action: "action:dark" },
+        PaletteItem { kind: "action", title: "Toggle Reader Mode", subtitle: "Ctrl+Alt+R", action: "action:reader" },
+        PaletteItem { kind: "action", title: "New Private Tab", subtitle: "Ctrl+Shift+N", action: "action:private" },
+        PaletteItem { kind: "action", title: "Suspend Inactive Tabs", subtitle: "Free background RAM", action: "action:suspend" },
+        PaletteItem { kind: "action", title: "Update Adblock List", subtitle: "Fetch latest hosts rules", action: "action:update-blocklist" },
+        PaletteItem { kind: "action", title: "Export Bookmarks (HTML)", subtitle: "Write bookmarks.html", action: "action:export-bookmarks" },
+        PaletteItem { kind: "action", title: "Clear Browsing History", subtitle: "Remove saved history", action: "action:clear-history" },
+    ]
+    for tab in tabs {
+        all.push(PaletteItem { kind: "tab", title: extract_host(tab), subtitle: tab.clone(), action: "open:${tab}" })
+    }
+    for bm in bookmarks {
+        all.push(PaletteItem { kind: "bookmark", title: bm.title.clone(), subtitle: bm.url.clone(), action: "open:${bm.url}" })
+    }
+    for h in history {
+        all.push(PaletteItem { kind: "history", title: h.title.clone(), subtitle: h.url.clone(), action: "open:${h.url}" })
+    }
+
+    let out: Vec<PaletteItem> = []
+    for item in all {
+        if q.is_empty() || blood_core.fuzzy_score(q, item.title).matched || blood_core.fuzzy_score(q, item.subtitle).matched {
+            out.push(item.clone())
+        }
+        if out.len() >= limit { break }
+    }
+    out
+}
+
+/// Export bookmarks in standard Netscape HTML bookmark format (importable into Firefox/Chromium).
+pub fn export_bookmarks_html(items: Vec<Bookmark>) -> str {
+    let lines: Vec<str> = [
+        "<!DOCTYPE NETSCAPE-Bookmark-file-1>",
+        "<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">",
+        "<TITLE>Blood Browser Bookmarks</TITLE>",
+        "<H1>Bookmarks</H1>",
+        "<DL><p>",
+    ]
+    for bm in items {
+        lines.push("    <DT><A HREF=\"${bm.url}\">${bm.title}</A>")
+    }
+    lines.push("</DL><p>")
+    std.text.join(lines, "\n")
+}
+
+pub fn load_downloads(path: str) -> Vec<DownloadEntry> needs { std.sys.Fs } {
+    let raw = blood_core.read_text_or(path, "[]")
+    try { std.json.decode<Vec<DownloadEntry>>(raw)? } catch { std.json.Bad { .. } => [] }
+}
+
+pub fn save_downloads(path: str, items: Vec<DownloadEntry>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let parent = try { std.path.parent(path)? } catch { NotFound => "." }
+    blood_core.ensure_dir(parent)?
+    std.sys.write_text(path, std.json.encode(items))?
+}
+
+test "build_palette returns actions, tabs, and bookmarks" {
+    let bms = default_bookmarks()
+    let p = build_palette("dark", ["https://blood-lang.org"], bms, [], 10)
+    assert p.len() >= 1 && p[0].action == "action:dark"
+}
+
+test "export_bookmarks_html renders Netscape bookmark file" {
+    let html = export_bookmarks_html(default_bookmarks())
+    assert html.contains("NETSCAPE-Bookmark-file-1")
+    assert html.contains("https://blood-lang.org")
+}
+
+test "downloads store persists with MemFs" {
+    provide { std.sys.MemFs } {
+        save_downloads("/data/dl.json", [DownloadEntry { filename: "blood.tar.gz", url: "https://example.com/blood.tar.gz", status: "done" }])?
+        assert load_downloads("/data/dl.json").len() == 1
+    }
+}

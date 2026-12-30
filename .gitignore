@@ -1,5 +1,6 @@
 # Compiled native binaries and build outputs
 build/
+dist/
 
 # Blood compiler caches and store slots
 .blood/

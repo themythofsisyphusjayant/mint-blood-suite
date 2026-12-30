@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """
 blood_notch_ui — Top-center Dynamic Notch / Island overlay for Linux Mint Xfce.
 Features:
@@ -158,17 +158,27 @@ def run_blood_notch(*args: str) -> str:
 
 
 def set_system_volume(pct: int) -> None:
-    pct = max(0, min(150, int(pct)))
-    if shutil.which("pactl"):
-        subprocess.Popen(["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{pct}%"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    elif shutil.which("wpctl"):
-        subprocess.Popen(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{pct / 100.0:.2f}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    run_blood_notch("volume-set", str(max(0, min(150, int(pct)))))
 
 
 def set_brightness(pct: int) -> None:
-    pct = max(5, min(100, int(pct)))
-    if shutil.which("brightnessctl"):
-        subprocess.Popen(["brightnessctl", "set", f"{pct}%"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    run_blood_notch("brightness-set", str(max(5, min(100, int(pct)))))
+
+
+def get_system_volume() -> int:
+    raw = run_blood_notch("volume-get")
+    try:
+        return max(0, min(100, int(raw)))
+    except ValueError:
+        return 70
+
+
+def get_system_brightness() -> int:
+    raw = run_blood_notch("brightness-get")
+    try:
+        return max(5, min(100, int(raw)))
+    except ValueError:
+        return 80
 
 
 def start_dbus_notification_listener() -> None:
@@ -534,7 +544,26 @@ def main() -> None:
     with open(PID_FILE, "w", encoding="utf-8") as f:
         f.write(str(os.getpid()))
     win = BloodNotchWindow()
+
+    def reload_theme(*_args) -> None:
+        fresh = load_config()
+        t = fresh["theme"]
+        css = f"""
+        window {{ background-color: transparent; }}
+        #notch-pill {{ background-color: {hex_to_rgba(t["bg"], 0.94)}; border: 1px solid {hex_to_rgba(t["accent_glow"], 0.45)}; border-top: none; border-radius: 0px 0px {t["radius"]}px {t["radius"]}px; }}
+        #notch-pill.expanded {{ border-color: {hex_to_rgba(t["accent_glow"], 0.78)}; }}
+        .notch-title {{ color: {t["text"]}; }}
+        .notch-accent {{ color: {t["accent_glow"]}; }}
+        .notch-muted {{ color: {t["muted"]}; }}
+        progressbar progress {{ background-color: {t["accent_glow"]}; }}
+        scale highlight {{ background-color: {t["accent_glow"]}; }}
+        """
+        prov = Gtk.CssProvider()
+        prov.load_from_data(css.encode("utf-8"))
+        Gtk.StyleContext.add_provider_for_screen(win.get_screen(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
     signal.signal(signal.SIGUSR1, lambda *_a: GLib.idle_add(win.toggle_expand))
+    signal.signal(signal.SIGUSR2, lambda *_a: GLib.idle_add(reload_theme))
     win.connect("destroy", Gtk.main_quit)
     Gtk.main()
 

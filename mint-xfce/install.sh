@@ -61,21 +61,24 @@ cd "$REPO_DIR"
 mkdir -p build "$BIN_DIR" "$CONFIG_DIR" "$DATA_DIR" "$AUTOSTART_DIR" "$APPS_DIR"
 blood check
 blood test
+blood build blood_ctl.main     -o build/blood_ctl
 blood build blood_search.main  -o build/blood_search
 blood build blood_windows.main -o build/blood_windows
 blood build blood_browser.main -o build/blood_browser
 blood build blood_notch.main   -o build/blood_notch
 
 echo "==> [4/6] Installing binaries & GTK3/WebKit2GTK UI bridges into ${BIN_DIR}"
+install -m 0755 build/blood_ctl     "${BIN_DIR}/blood_ctl"
 install -m 0755 build/blood_search  "${BIN_DIR}/blood_search"
 install -m 0755 build/blood_windows "${BIN_DIR}/blood_windows"
 install -m 0755 build/blood_browser "${BIN_DIR}/blood_browser"
 install -m 0755 build/blood_notch   "${BIN_DIR}/blood_notch"
 
-install -m 0755 ui/blood_notch_ui.py   "${BIN_DIR}/blood_notch_ui"
-install -m 0755 ui/blood_search_ui.py  "${BIN_DIR}/blood_search_ui"
-install -m 0755 ui/blood_windows_ui.py "${BIN_DIR}/blood_windows_ui"
-install -m 0755 ui/blood_browser_ui.py "${BIN_DIR}/blood_browser_ui"
+install -m 0755 ui/blood_notch_ui.py    "${BIN_DIR}/blood_notch_ui"
+install -m 0755 ui/blood_search_ui.py   "${BIN_DIR}/blood_search_ui"
+install -m 0755 ui/blood_windows_ui.py  "${BIN_DIR}/blood_windows_ui"
+install -m 0755 ui/blood_browser_ui.py  "${BIN_DIR}/blood_browser_ui"
+install -m 0755 ui/blood_settings_ui.py "${BIN_DIR}/blood-settings"
 install -m 0755 mint-xfce/start.sh        "${BIN_DIR}/blood-start"
 install -m 0755 mint-xfce/theme.sh        "${BIN_DIR}/blood-theme"
 install -m 0755 mint-xfce/voice_dictate.sh "${BIN_DIR}/blood-voice"

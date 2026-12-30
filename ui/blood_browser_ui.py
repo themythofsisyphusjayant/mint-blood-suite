@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """
 blood_browser_ui — Minimal, fast WebKit2GTK browser for Linux Mint Xfce.
 Features:
@@ -394,6 +394,9 @@ class BloodBrowserWindow(Gtk.Window):
         if ctrl and k == Gdk.KEY_d:
             self._on_bookmark_current()
             return True
+        if ctrl and k == Gdk.KEY_k:
+            self._open_palette()
+            return True
         if ctrl and k == Gdk.KEY_Tab:
             n = self.notebook.get_n_pages()
             if n > 1:
@@ -401,10 +404,101 @@ class BloodBrowserWindow(Gtk.Window):
             return True
         return False
 
+    def _suspend_inactive_tabs(self) -> None:
+        cur = self.notebook.get_current_page()
+        for i in range(self.notebook.get_n_pages()):
+            if i != cur:
+                v = self.notebook.get_nth_page(i)
+                try:
+                    v.terminate_web_process()
+                except Exception:
+                    pass
+
+    def _open_palette(self) -> None:
+        dlg = Gtk.Dialog(title="Command Palette", transient_for=self, modal=True)
+        dlg.set_default_size(520, 360)
+        box = dlg.get_content_area()
+        entry = Gtk.Entry()
+        entry.set_placeholder_text("Search actions, tabs, bookmarks, history...")
+        listbox = Gtk.ListBox()
+        items_ref = {"items": []}
+
+        def refresh(_e=None):
+            try:
+                items = json.loads(run_bb("palette", entry.get_text()) or "[]")
+            except json.JSONDecodeError:
+                items = []
+            items_ref["items"] = items
+            for c in listbox.get_children():
+                listbox.remove(c)
+            for it in items:
+                row = Gtk.ListBoxRow()
+                lbl = Gtk.Label(label=f"[{it.get('kind', '').upper()}]  {it.get('title', '')}  —  {it.get('subtitle', '')}", xalign=0)
+                lbl.set_ellipsize(3)
+                row.add(lbl)
+                listbox.add(row)
+            listbox.show_all()
+
+        def activate_row(row):
+            if not row:
+                return
+            idx = row.get_index()
+            if 0 <= idx < len(items_ref["items"]):
+                act = items_ref["items"][idx].get("action", "")
+                if act.startswith("open:"):
+                    self.add_tab(act[5:])
+                elif act == "action:dark":
+                    self._toggle_dark()
+                elif act == "action:reader":
+                    self._toggle_reader()
+                elif act == "action:private":
+                    self.add_tab(HOME_URL, private=True)
+                elif act == "action:suspend":
+                    self._suspend_inactive_tabs()
+                elif act == "action:update-blocklist":
+                    subprocess.Popen([BLOOD_BROWSER, "update-blocklist"])
+                elif act == "action:export-bookmarks":
+                    out_p = os.path.expanduser("~/bookmarks-blood.html")
+                    run_bb("export-bookmarks", out_p)
+                elif act == "action:clear-history":
+                    run_bb("history-clear")
+            dlg.destroy()
+
+        entry.connect("changed", refresh)
+        entry.connect("activate", lambda _e: activate_row(listbox.get_row_at_index(0)))
+        listbox.connect("row-activated", lambda _lb, r: activate_row(r))
+        box.pack_start(entry, False, False, 6)
+        sc = Gtk.ScrolledWindow()
+        sc.add(listbox)
+        box.pack_start(sc, True, True, 6)
+        refresh()
+        dlg.show_all()
+        entry.grab_focus()
+
 
 def main() -> None:
+    import signal
     initial = sys.argv[1] if len(sys.argv) > 1 else ""
     win = BloodBrowserWindow(initial)
+    pid_p = os.path.expanduser("~/.cache/mint-blood-suite/browser.pid")
+    os.makedirs(os.path.dirname(pid_p), exist_ok=True)
+    with open(pid_p, "w", encoding="utf-8") as f:
+        f.write(str(os.getpid()))
+
+    def reload_theme(*_a):
+        t = load_config()["theme"]
+        css = f"""
+        window {{ background-color: {t["bg"]}; color: {t["text"]}; }}
+        #toolbar {{ background-color: {t["surface"]}; border-bottom: 1px solid {t["accent_glow"]}; }}
+        #bookmarks-bar {{ background-color: {t["bg"]}; }}
+        #omnibar {{ background-color: {t["bg"]}; color: {t["text"]}; }}
+        #omnibar:focus {{ border-color: {t["accent_glow"]}; }}
+        """
+        prov = Gtk.CssProvider()
+        prov.load_from_data(css.encode("utf-8"))
+        Gtk.StyleContext.add_provider_for_screen(win.get_screen(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+    signal.signal(signal.SIGUSR2, lambda *_a: __import__("gi.repository.GLib", fromlist=["GLib"]).idle_add(reload_theme))
     Gtk.main()
 
 

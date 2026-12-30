@@ -93,12 +93,13 @@ fn run_query_json(q: str) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs 
 
     let pool: Vec<SearchItem> = []
     let calc = eval_query(q)
-    if calc.ok {
+    let fx_res = if calc.ok { calc } else { eval_extended_query(q, load_fx_rates(std.path.join(blood_core.data_dir(), "fx_rates.json"))) }
+    if fx_res.ok {
         pool.push(SearchItem {
             kind: "calc",
-            title: calc.value.clone(),
-            subtitle: "${calc.expr}  (Enter to copy)",
-            action: "copy:${calc.value}",
+            title: fx_res.value.clone(),
+            subtitle: "${fx_res.expr}  (Enter to copy)",
+            action: "copy:${fx_res.value}",
             icon: "accessories-calculator",
             score: 50000,
         })
@@ -186,7 +187,40 @@ fn run_cli() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fai
 
     if cmd == "calc" {
         let expr = if args.len() > 1 { args[1] } else { "" }
-        std.sys.Stdio.write_out("${std.json.encode(eval_query(expr))}\n")?
+        let res = eval_query(expr)
+        let final_res = if res.ok { res } else { eval_extended_query(expr, load_fx_rates(std.path.join(blood_core.data_dir(), "fx_rates.json"))) }
+        std.sys.Stdio.write_out("${std.json.encode(final_res)}\n")?
+        return
+    }
+    if cmd == "fx-reset" {
+        let p = std.path.join(blood_core.data_dir(), "fx_rates.json")
+        let rates = default_fx_rates()
+        save_fx_rates(p, rates)?
+        std.sys.Stdio.write_out("${std.json.encode(rates)}\n")?
+        return
+    }
+    if cmd == "fx-set" && args.len() >= 3 {
+        let p = std.path.join(blood_core.data_dir(), "fx_rates.json")
+        let cur = load_fx_rates(p)
+        let code = std.text.ascii_lower_str(args[1].trim())
+        let val_opt: Option<f64> = try { Option.Some(std.num.parse_f64(args[2].trim())?) } catch { std.Malformed { .. } => Option.None }
+        if val_opt is .Some(v) && v > 0.0 {
+            let updated = FxRates {
+                base: "USD",
+                updated_at: blood_core.now_unix_s(),
+                inr_per_usd: if code == "inr" { v } else { cur.inr_per_usd },
+                eur_per_usd: if code == "eur" { v } else { cur.eur_per_usd },
+                gbp_per_usd: if code == "gbp" { v } else { cur.gbp_per_usd },
+                jpy_per_usd: if code == "jpy" { v } else { cur.jpy_per_usd },
+                cad_per_usd: if code == "cad" { v } else { cur.cad_per_usd },
+                aud_per_usd: if code == "aud" { v } else { cur.aud_per_usd },
+                sgd_per_usd: if code == "sgd" { v } else { cur.sgd_per_usd },
+            }
+            save_fx_rates(p, updated)?
+            std.sys.Stdio.write_out("${std.json.encode(updated)}\n")?
+        } else {
+            std.sys.Stdio.eprintln("blood_search: invalid FX rate")
+        }
         return
     }
     if cmd == "commands" {

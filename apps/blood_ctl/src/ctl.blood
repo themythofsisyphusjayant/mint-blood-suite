@@ -1,0 +1,174 @@
+namespace blood_ctl
+
+@derive(std.Json, Eq, Show)
+pub struct DoctorCheck {
+    pub name: str,
+    pub ok: bool,
+    pub detail: str,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ServiceStatus {
+    pub name: str,
+    pub running: bool,
+    pub pid: str,
+}
+
+/// Apply a named theme preset to a SuiteConfig, returning None if unknown.
+pub fn apply_theme_preset(cfg: blood_core.SuiteConfig, preset_name: str) -> Option<blood_core.SuiteConfig> {
+    if blood_core.theme_preset(preset_name) is .Some(theme) {
+        let key = std.text.ascii_lower_str(preset_name.trim())
+        let canon = match key {
+            "blood" => "crimson",
+            "mocha" => "catppuccin",
+            "mint" => "emerald",
+            _ => key,
+        }
+        return .Some(blood_core.SuiteConfig {
+            suite: cfg.suite.clone(),
+            version: "1.2.0",
+            preset: canon,
+            theme: theme,
+            search: cfg.search.clone(),
+            windows: cfg.windows.clone(),
+            notch: cfg.notch,
+            browser: cfg.browser.clone(),
+        })
+    }
+    .None
+}
+
+/// Update a single dotted config key (used by `blood_ctl config set` and `blood-settings` GUI).
+pub fn set_config_key(cfg: blood_core.SuiteConfig, key: str, value: str) -> Option<blood_core.SuiteConfig> {
+    let k = std.text.ascii_lower_str(key.trim())
+    let v = value.trim()
+
+    if k == "preset" || k == "theme.preset" {
+        return apply_theme_preset(cfg, v)
+    }
+
+    let next_theme = blood_core.ThemeConfig {
+        accent: if k == "theme.accent" { v.clone() } else { cfg.theme.accent.clone() },
+        accent_glow: if k == "theme.accent_glow" { v.clone() } else { cfg.theme.accent_glow.clone() },
+        bg: if k == "theme.bg" { v.clone() } else { cfg.theme.bg.clone() },
+        surface: if k == "theme.surface" { v.clone() } else { cfg.theme.surface.clone() },
+        surface_alt: if k == "theme.surface_alt" { v.clone() } else { cfg.theme.surface_alt.clone() },
+        text: if k == "theme.text" { v.clone() } else { cfg.theme.text.clone() },
+        muted: if k == "theme.muted" { v.clone() } else { cfg.theme.muted.clone() },
+        radius: if k == "theme.radius" { (blood_core.parse_leading_u64(v) ?? cfg.theme.radius.to_u64()).to_i64() } else { cfg.theme.radius },
+    }
+
+    let next_windows = blood_core.WindowsConfig {
+        gap: if k == "windows.gap" { (blood_core.parse_leading_u64(v) ?? cfg.windows.gap.to_u64()).to_i64() } else { cfg.windows.gap },
+        top_strut: if k == "windows.top_strut" { (blood_core.parse_leading_u64(v) ?? cfg.windows.top_strut.to_u64()).to_i64() } else { cfg.windows.top_strut },
+        bottom_strut: if k == "windows.bottom_strut" { (blood_core.parse_leading_u64(v) ?? cfg.windows.bottom_strut.to_u64()).to_i64() } else { cfg.windows.bottom_strut },
+        left_strut: if k == "windows.left_strut" { (blood_core.parse_leading_u64(v) ?? cfg.windows.left_strut.to_u64()).to_i64() } else { cfg.windows.left_strut },
+        right_strut: if k == "windows.right_strut" { (blood_core.parse_leading_u64(v) ?? cfg.windows.right_strut.to_u64()).to_i64() } else { cfg.windows.right_strut },
+        master_ratio: if k == "windows.master_ratio" {
+            let parsed = (blood_core.parse_leading_u64(v) ?? cfg.windows.master_ratio.to_u64()).to_i64()
+            std.num.clamp(parsed, 25i64, 80i64)
+        } else {
+            cfg.windows.master_ratio
+        },
+        default_layout: if k == "windows.default_layout" { v.clone() } else { cfg.windows.default_layout.clone() },
+    }
+
+    let next_search = blood_core.SearchConfig {
+        hotkey: if k == "search.hotkey" { v.clone() } else { cfg.search.hotkey.clone() },
+        max_results: if k == "search.max_results" { blood_core.parse_leading_u64(v) ?? cfg.search.max_results } else { cfg.search.max_results },
+        max_clipboard_items: if k == "search.max_clipboard_items" { blood_core.parse_leading_u64(v) ?? cfg.search.max_clipboard_items } else { cfg.search.max_clipboard_items },
+    }
+
+    let next_notch = blood_core.NotchConfig {
+        width_collapsed: if k == "notch.width_collapsed" { (blood_core.parse_leading_u64(v) ?? cfg.notch.width_collapsed.to_u64()).to_i64() } else { cfg.notch.width_collapsed },
+        height_collapsed: if k == "notch.height_collapsed" { (blood_core.parse_leading_u64(v) ?? cfg.notch.height_collapsed.to_u64()).to_i64() } else { cfg.notch.height_collapsed },
+        width_expanded: if k == "notch.width_expanded" { (blood_core.parse_leading_u64(v) ?? cfg.notch.width_expanded.to_u64()).to_i64() } else { cfg.notch.width_expanded },
+        height_expanded: if k == "notch.height_expanded" { (blood_core.parse_leading_u64(v) ?? cfg.notch.height_expanded.to_u64()).to_i64() } else { cfg.notch.height_expanded },
+        poll_ms: if k == "notch.poll_ms" {
+            let ms = (blood_core.parse_leading_u64(v) ?? cfg.notch.poll_ms.to_u64()).to_i64()
+            std.num.clamp(ms, 250i64, 10000i64)
+        } else {
+            cfg.notch.poll_ms
+        },
+    }
+
+    let next_browser = blood_core.BrowserConfig {
+        home_url: if k == "browser.home_url" { v.clone() } else { cfg.browser.home_url.clone() },
+        search_template: if k == "browser.search_template" { v.clone() } else { cfg.browser.search_template.clone() },
+        adblock_enabled: if k == "browser.adblock_enabled" {
+            let lv = std.text.ascii_lower_str(v)
+            lv == "true" || lv == "1" || lv == "yes" || lv == "on"
+        } else {
+            cfg.browser.adblock_enabled
+        },
+    }
+
+    let known = k == "theme.accent" || k == "theme.accent_glow" || k == "theme.bg" || k == "theme.surface"
+        || k == "theme.surface_alt" || k == "theme.text" || k == "theme.muted" || k == "theme.radius"
+        || k == "windows.gap" || k == "windows.top_strut" || k == "windows.bottom_strut"
+        || k == "windows.left_strut" || k == "windows.right_strut" || k == "windows.master_ratio"
+        || k == "windows.default_layout" || k == "search.hotkey" || k == "search.max_results"
+        || k == "search.max_clipboard_items" || k == "notch.width_collapsed" || k == "notch.height_collapsed"
+        || k == "notch.width_expanded" || k == "notch.height_expanded" || k == "notch.poll_ms"
+        || k == "browser.home_url" || k == "browser.search_template" || k == "browser.adblock_enabled"
+
+    if !known {
+        return .None
+    }
+
+    .Some(blood_core.SuiteConfig {
+        suite: cfg.suite.clone(),
+        version: "1.2.0",
+        preset: cfg.preset.clone(),
+        theme: next_theme,
+        search: next_search,
+        windows: next_windows,
+        notch: next_notch,
+        browser: next_browser,
+    })
+}
+
+/// Read a dotted config key as a string.
+pub fn get_config_key(cfg: blood_core.SuiteConfig, key: str) -> Option<str> {
+    match std.text.ascii_lower_str(key.trim()) {
+        "preset" => .Some(cfg.preset.clone()),
+        "version" => .Some(cfg.version.clone()),
+        "theme.accent" => .Some(cfg.theme.accent.clone()),
+        "theme.accent_glow" => .Some(cfg.theme.accent_glow.clone()),
+        "theme.bg" => .Some(cfg.theme.bg.clone()),
+        "theme.surface" => .Some(cfg.theme.surface.clone()),
+        "theme.surface_alt" => .Some(cfg.theme.surface_alt.clone()),
+        "theme.text" => .Some(cfg.theme.text.clone()),
+        "theme.muted" => .Some(cfg.theme.muted.clone()),
+        "theme.radius" => .Some("${cfg.theme.radius}"),
+        "windows.gap" => .Some("${cfg.windows.gap}"),
+        "windows.top_strut" => .Some("${cfg.windows.top_strut}"),
+        "windows.master_ratio" => .Some("${cfg.windows.master_ratio}"),
+        "windows.default_layout" => .Some(cfg.windows.default_layout.clone()),
+        "search.hotkey" => .Some(cfg.search.hotkey.clone()),
+        "search.max_results" => .Some("${cfg.search.max_results}"),
+        "notch.poll_ms" => .Some("${cfg.notch.poll_ms}"),
+        "browser.home_url" => .Some(cfg.browser.home_url.clone()),
+        "browser.adblock_enabled" => .Some(if cfg.browser.adblock_enabled { "true" } else { "false" }),
+        _ => .None,
+    }
+}
+
+/// Generate the subtle Xfce panel GTK3 CSS snippet matching the active theme accent glow.
+pub fn render_gtk_panel_css(accent_glow: str) -> str {
+    "/* mint-blood-suite: live accent tweak for Xfce panel */\n#whiskermenu-button:checked,\n.xfce4-panel button:checked {\n    border-bottom: 2px solid ${accent_glow};\n}\n"
+}
+
+/// Update or append the mint-blood-suite block in an existing gtk.css file content.
+pub fn merge_gtk_css(existing: str, accent_glow: str) -> str {
+    let block = render_gtk_panel_css(accent_glow)
+    if existing.contains("mint-blood-suite") {
+        let marker = try { existing.find("/* mint-blood-suite")? } catch { NotFound => existing.len() }
+        let prefix = existing[0..marker].trim().clone()
+        if prefix.is_empty() { block } else { "${prefix}\n\n${block}" }
+    } else if existing.trim().is_empty() {
+        block
+    } else {
+        "${existing.trim()}\n\n${block}"
+    }
+}

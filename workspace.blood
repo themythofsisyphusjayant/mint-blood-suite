@@ -1,6 +1,7 @@
 Workspace {
     members: [
         "apps/blood_core",
+        "apps/blood_ctl",
         "apps/blood_search",
         "apps/blood_windows",
         "apps/blood_browser",

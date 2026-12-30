@@ -1,0 +1,82 @@
+namespace blood_notch
+
+@derive(std.Json, Copy, Eq, Show)
+pub struct MediaProgress {
+    pub position_s: u64,
+    pub length_s: u64,
+    pub percent: u64,
+}
+
+/// Parse percent from `pactl get-sink-volume @DEFAULT_SINK@` or `wpctl get-volume`.
+pub fn parse_volume_percent(raw: str) -> u64 {
+    let t = raw.trim()
+    // pactl: "Volume: front-left: 45875 /  70% / -9.29 dB, ..."
+    if t.contains("%") {
+        let before = t.split("%")[0]
+        let slash_parts = before.split("/")
+        let candidate = slash_parts[slash_parts.len() - 1].trim()
+        if blood_core.parse_leading_u64(candidate) is .Some(v) {
+            return std.num.clamp(v, 0u64, 150u64)
+        }
+    }
+    // wpctl: "Volume: 0.70"
+    if t.contains("Volume:") {
+        let after = t.split("Volume:")[1].trim()
+        let first = after.split(" ")[0].trim()
+        let f_opt: Option<f64> = try { Option.Some(std.num.parse_f64(first)?) } catch { std.Malformed { .. } => Option.None }
+        if f_opt is .Some(fv) {
+            return std.num.clamp((fv * 100.0).round().to_u64(), 0u64, 150u64)
+        }
+    }
+    0
+}
+
+/// Parse brightness percentage from `brightnessctl -m` (comma-separated, field 4 = `75%`).
+pub fn parse_brightness_percent(raw: str) -> u64 {
+    let t = raw.trim()
+    let cols = t.split(",")
+    if cols.len() >= 4 {
+        let pct_str = cols[3].replace("%", "").trim().clone()
+        return std.num.clamp(blood_core.parse_leading_u64(pct_str) ?? 80, 5u64, 100u64)
+    }
+    if t.contains("%") {
+        return std.num.clamp(blood_core.parse_leading_u64(t) ?? 80, 5u64, 100u64)
+    }
+    80
+}
+
+/// Parse MPRIS position/length in seconds (playerctl length is microseconds).
+pub fn parse_media_progress(pos_raw: str, len_us_raw: str) -> MediaProgress {
+    let pos_f: f64 = try { std.num.parse_f64(pos_raw.trim())? } catch { std.Malformed { .. } => 0.0 }
+    let pos_s = if pos_f > 0.0 { pos_f.to_u64() } else { 0 }
+    let len_us = blood_core.parse_leading_u64(len_us_raw) ?? 0
+    let len_s = len_us / 1000000
+    let pct = if len_s > 0 { std.num.min(100u64, (pos_s * 100) / len_s) } else { 0 }
+    MediaProgress { position_s: pos_s, length_s: len_s, percent: pct }
+}
+
+/// Extract (app, summary) from a dbus-monitor Notify string list (`[app, icon, summary, body]`).
+pub fn parse_dbus_notify_fields(app: str, summary: str, body: str) -> NotchNotification {
+    let clean_app = if app.trim().is_empty() { "Desktop" } else { app.trim().clone() }
+    let clean_sum = if !summary.trim().is_empty() { summary.trim().clone() } else { body.trim().clone() }
+    NotchNotification { app: clean_app, summary: clean_sum }
+}
+
+test "parse_volume_percent supports pactl and wpctl formats" {
+    assert parse_volume_percent("Volume: front-left: 45875 /  70% / -9.29 dB") == 70
+    assert parse_volume_percent("Volume: 0.45") == 45
+}
+
+test "parse_brightness_percent reads brightnessctl machine output" {
+    assert parse_brightness_percent("intel_backlight,backlight,6000,75%,8000") == 75
+}
+
+test "parse_media_progress computes percentage from microseconds" {
+    let mp = parse_media_progress("45.2", "180000000")
+    assert mp.position_s == 45 && mp.length_s == 180 && mp.percent == 25
+}
+
+test "parse_dbus_notify_fields falls back cleanly" {
+    let n = parse_dbus_notify_fields("", "", "Download finished")
+    assert n.app == "Desktop" && n.summary == "Download finished"
+}

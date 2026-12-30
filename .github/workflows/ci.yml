@@ -16,7 +16,7 @@ jobs:
       - name: Install system tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang curl python3
+          sudo apt-get install -y clang curl python3 dpkg-dev
 
       - name: Install Blood 0.0.28 toolchain
         run: |
@@ -30,28 +30,31 @@ jobs:
           blood test
           blood lint
 
-      - name: Build native Blood binaries
+      - name: Build all 5 native Blood binaries
         run: |
           mkdir -p build
+          blood build blood_ctl.main     -o build/blood_ctl
           blood build blood_search.main  -o build/blood_search
           blood build blood_windows.main -o build/blood_windows
           blood build blood_browser.main -o build/blood_browser
           blood build blood_notch.main   -o build/blood_notch
           ls -lh build/
 
-      - name: Run verify.sh (scripts, .desktop, Python, smoke tests)
+      - name: Run verify.sh
         run: |
-          chmod +x mint-xfce/*.sh ui/*.py
+          chmod +x mint-xfce/*.sh ui/*.py packaging/*.sh
           ./mint-xfce/verify.sh
 
-      - name: Package release tarball artifact
+      - name: Build .deb package and tarball
         run: |
-          mkdir -p dist
+          ./packaging/build-deb.sh 1.2.0
           tar -czf dist/mint-blood-suite-linux-x86_64.tar.gz \
             build/ ui/ mint-xfce/ config/ README.md SETUP_GUIDE.md SECURITY_NOTE.md
 
-      - name: Upload built artifact
+      - name: Upload built artifacts
         uses: actions/upload-artifact@v4
         with:
           name: mint-blood-suite-linux-x86_64
-          path: dist/mint-blood-suite-linux-x86_64.tar.gz
+          path: |
+            dist/mint-blood-suite_1.2.0_amd64.deb
+            dist/mint-blood-suite-linux-x86_64.tar.gz

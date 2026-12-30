@@ -1,0 +1,38 @@
+namespace blood_ctl
+
+test "apply_theme_preset switches theme and canonicalizes alias" {
+    let cfg = blood_core.default_config()
+    let opt = apply_theme_preset(cfg, "mocha")
+    assert opt is .Some(_)
+    if opt is .Some(next) {
+        assert next.preset == "catppuccin"
+        assert next.theme.accent_glow == "#f38ba8"
+    }
+    assert apply_theme_preset(cfg, "unknown-theme") is .None
+}
+
+test "set_config_key and get_config_key round-trip dotted keys" {
+    let cfg = blood_core.default_config()
+    let u1 = set_config_key(cfg, "windows.gap", "14")
+    assert u1 is .Some(_)
+    if u1 is .Some(c1) {
+        assert get_config_key(c1, "windows.gap") == .Some("14")
+        let u2 = set_config_key(c1, "windows.master_ratio", "99")
+        if u2 is .Some(c2) {
+            assert c2.windows.master_ratio == 80
+        }
+        let u3 = set_config_key(c1, "browser.adblock_enabled", "false")
+        if u3 is .Some(c3) {
+            assert !c3.browser.adblock_enabled
+        }
+    }
+    assert set_config_key(cfg, "bogus.key", "123") is .None
+}
+
+test "merge_gtk_css replaces mint-blood-suite block cleanly" {
+    let orig = "window { font-size: 12px; }\n/* mint-blood-suite: old */\n#whiskermenu-button:checked { border-bottom: 2px solid #111111; }\n"
+    let updated = merge_gtk_css(orig, "#88c0d0")
+    assert updated.contains("window { font-size: 12px; }")
+    assert updated.contains("#88c0d0")
+    assert !updated.contains("#111111")
+}

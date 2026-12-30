@@ -180,6 +180,47 @@ fn run_cli() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, st
         return
     }
 
+    if cmd == "media-progress" {
+        let pos = run_cmd_args("playerctl", ["position"])
+        let len_us = run_cmd_args("playerctl", ["metadata", "mpris:length"])
+        std.sys.Stdio.write_out("${std.json.encode(parse_media_progress(pos, len_us))}\n")?
+        return
+    }
+
+    if cmd == "volume-get" {
+        let raw_pa = run_cmd_args("pactl", ["get-sink-volume", "@DEFAULT_SINK@"])
+        let raw = if !raw_pa.is_empty() { raw_pa } else { run_cmd_args("wpctl", ["get-volume", "@DEFAULT_AUDIO_SINK@"]) }
+        std.sys.Stdio.write_out("${parse_volume_percent(raw)}\n")?
+        return
+    }
+
+    if cmd == "volume-set" && args.len() >= 2 {
+        let pct = std.num.clamp(blood_core.parse_leading_u64(args[1]) ?? 50, 0u64, 150u64)
+        let pa = run_cmd_args("pactl", ["set-sink-volume", "@DEFAULT_SINK@", "${pct}%"])
+        let _ = pa
+        std.sys.Stdio.write_out("{\"ok\":true,\"volume\":${pct}}\n")?
+        return
+    }
+
+    if cmd == "brightness-get" {
+        let raw = run_cmd_args("brightnessctl", ["-m"])
+        std.sys.Stdio.write_out("${parse_brightness_percent(raw)}\n")?
+        return
+    }
+
+    if cmd == "brightness-set" && args.len() >= 2 {
+        let pct = std.num.clamp(blood_core.parse_leading_u64(args[1]) ?? 80, 5u64, 100u64)
+        let _ = run_cmd_args("brightnessctl", ["set", "${pct}%"])
+        std.sys.Stdio.write_out("{\"ok\":true,\"brightness\":${pct}}\n")?
+        return
+    }
+
+    if cmd == "notify-parse" && args.len() >= 4 {
+        let n = parse_dbus_notify_fields(args[1], args[2], args[3])
+        std.sys.Stdio.write_out("${std.json.encode(n)}\n")?
+        return
+    }
+
     if cmd == "timer-start" {
         let mins: i64 = if args.len() >= 2 {
             let parsed = blood_core.parse_leading_u64(args[1]) ?? 25

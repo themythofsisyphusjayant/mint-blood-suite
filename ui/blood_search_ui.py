@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """
 blood_search_ui — Alt+Space Spotlight/Raycast-style launcher overlay for Linux Mint Xfce.
 Features:
@@ -161,6 +161,7 @@ class BloodSearchWindow(Gtk.Window):
         scroller = Gtk.ScrolledWindow()
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scroller.set_max_content_height(430)
+        scroller.set_min_content_height(340)
         scroller.set_propagate_natural_height(True)
 
         self.listbox = Gtk.ListBox()
@@ -344,6 +345,53 @@ class BloodSearchWindow(Gtk.Window):
         self._quit()
 
 
+import signal
+
+PID_FILE = os.path.expanduser("~/.cache/mint-blood-suite/search.pid")
+
+
+def build_css(theme: dict) -> str:
+    return f"""
+window {{
+    background-color: transparent;
+}}
+#launcher-box {{
+    background-color: {hex_to_rgba(theme["bg"], 0.96)};
+    border: 1px solid {hex_to_rgba(theme["accent_glow"], 0.65)};
+    border-radius: {theme["radius"]}px;
+    padding: 14px;
+}}
+#search-entry {{
+    background-color: {hex_to_rgba(theme["surface"], 0.98)};
+    color: {theme["text"]};
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 12px;
+    padding: 10px 14px;
+    font-size: 16px;
+    font-weight: 500;
+}}
+#search-entry:focus {{
+    border-color: {theme["accent_glow"]};
+}}
+list {{ background-color: transparent; }}
+row {{ padding: 8px 10px; border-radius: 10px; }}
+row:selected {{
+    background-color: {hex_to_rgba(theme["accent_glow"], 0.25)};
+    border: 1px solid {hex_to_rgba(theme["accent_glow"], 0.55)};
+}}
+.row-title {{ color: {theme["text"]}; font-size: 14px; font-weight: 600; }}
+.row-sub {{ color: {theme["muted"]}; font-size: 11px; }}
+.row-badge {{
+    color: {theme["accent_glow"]};
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 6px;
+    background-color: {hex_to_rgba(theme["accent_glow"], 0.14)};
+}}
+"""
+
+
 def watch_clipboard_loop() -> None:
     cb = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
     last = {"text": ""}
@@ -367,11 +415,53 @@ def watch_clipboard_loop() -> None:
     Gtk.main()
 
 
+def send_toggle() -> bool:
+    try:
+        with open(PID_FILE, "r", encoding="utf-8") as f:
+            os.kill(int(f.read().strip()), signal.SIGUSR1)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
 def main() -> None:
     if "--watch-clip" in sys.argv:
         watch_clipboard_loop()
         return
+    if "--toggle" in sys.argv:
+        if send_toggle():
+            return
+    daemon_mode = "--daemon" in sys.argv
     win = BloodSearchWindow()
+    win._daemon_mode = daemon_mode  # type: ignore[attr-defined]
+    os.makedirs(os.path.dirname(PID_FILE), exist_ok=True)
+    with open(PID_FILE, "w", encoding="utf-8") as f:
+        f.write(str(os.getpid()))
+
+    css_provider = Gtk.CssProvider()
+    def reload_theme(*_args) -> None:
+        fresh = load_config()["theme"]
+        css_provider.load_from_data(build_css(fresh).encode("utf-8"))
+        Gtk.StyleContext.add_provider_for_screen(win.get_screen(), css_provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+    def toggle_win(*_args) -> None:
+        if win.is_visible():
+            win.hide()
+        else:
+            win.entry.set_text("")
+            win._run_query("")
+            win.show_all()
+            win.present()
+            win.entry.grab_focus()
+
+    signal.signal(signal.SIGUSR1, lambda *_a: GLib.idle_add(toggle_win))
+    signal.signal(signal.SIGUSR2, lambda *_a: GLib.idle_add(reload_theme))
+
+    if daemon_mode:
+        win.hide()
+        def hide_instead() -> None:
+            win.hide()
+        win._quit = hide_instead  # type: ignore[method-assign]
     win.connect("destroy", Gtk.main_quit)
     Gtk.main()
 

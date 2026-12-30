@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Blood Suite Settings
+Comment=Live theme, layout, Notch & Browser settings powered by blood_ctl
+Exec=@BIN_DIR@/blood-settings
+Icon=preferences-system
+Terminal=false
+Categories=Settings;DesktopSettings;

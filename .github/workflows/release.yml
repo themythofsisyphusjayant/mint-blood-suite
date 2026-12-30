@@ -1,0 +1,54 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang curl python3 dpkg-dev
+
+      - name: Install Blood 0.0.28 toolchain
+        run: |
+          curl -fsSL https://blood-lang.org/install.sh | sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Check, test, lint & build
+        run: |
+          blood check
+          blood test
+          blood lint
+          mkdir -p build
+          blood build blood_ctl.main     -o build/blood_ctl
+          blood build blood_search.main  -o build/blood_search
+          blood build blood_windows.main -o build/blood_windows
+          blood build blood_browser.main -o build/blood_browser
+          blood build blood_notch.main   -o build/blood_notch
+
+      - name: Package .deb and tarball
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          chmod +x packaging/build-deb.sh
+          ./packaging/build-deb.sh "$VER"
+          tar -czf "dist/mint-blood-suite-${GITHUB_REF_NAME}-linux-x86_64.tar.gz" \
+            build/ ui/ mint-xfce/ config/ README.md SETUP_GUIDE.md SECURITY_NOTE.md
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/*.deb
+            dist/*.tar.gz

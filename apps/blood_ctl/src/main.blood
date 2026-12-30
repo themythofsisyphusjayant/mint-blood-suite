@@ -1,0 +1,261 @@
+namespace blood_ctl
+
+fn cache_dir() -> str needs { std.sys.Env } {
+    let xdg = std.sys.Env.var("XDG_CACHE_HOME") ?? ""
+    if !xdg.is_empty() {
+        return std.path.join(xdg, "mint-blood-suite")
+    }
+    let home = std.sys.Env.var("HOME") ?? "/tmp"
+    std.path.join(home, ".cache/mint-blood-suite")
+}
+
+fn bin_dir() -> str needs { std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? "/tmp"
+    std.path.join(home, ".local/bin")
+}
+
+fn gtk_css_path() -> str needs { std.sys.Env } {
+    let xdg = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
+    if !xdg.is_empty() {
+        return std.path.join(xdg, "gtk-3.0/gtk.css")
+    }
+    let home = std.sys.Env.var("HOME") ?? "/tmp"
+    std.path.join(home, ".config/gtk-3.0/gtk.css")
+}
+
+fn run_cmd_args(program: str, args: Vec<str>) -> (bool, str) needs { std.sys.Process } {
+    try {
+        let cmd = std.sys.command(program)
+        cmd.args = args.clone()
+        let out = std.sys.Process.run(cmd)?
+        (true, out.stdout.clone())
+    } catch {
+        std.sys.IoError { .. } => {
+            let empty = ""
+            (false, empty)
+        }
+        std.sys.Nonzero { .. } => {
+            let empty = ""
+            (false, empty)
+        }
+    }
+}
+
+fn which_exists(name: str) -> bool needs { std.sys.Process } {
+    let (ok, out) = run_cmd_args("which", [name.clone()])
+    ok && !out.trim().is_empty()
+}
+
+fn read_pid(name: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    let p = std.path.join(cache_dir(), "${name}.pid")
+    blood_core.read_text_or(p, "").trim().clone()
+}
+
+fn pid_alive(pid: str) -> bool needs { std.sys.Process } {
+    if pid.is_empty() { return false }
+    let (ok, _) = run_cmd_args("kill", ["-0", pid.clone()])
+    ok
+}
+
+fn send_signal(service: str, sig: str) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let pid = read_pid(service)
+    if !pid_alive(pid) { return false }
+    let flag = if sig == "usr1" { "-USR1" } else if sig == "usr2" { "-USR2" } else { "-TERM" }
+    let (ok, _) = run_cmd_args("kill", [flag, pid])
+    ok
+}
+
+fn signal_reload_all() needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    for svc in ["notch", "search", "browser", "windows"] {
+        let _ = send_signal(svc, "usr2")
+    }
+}
+
+fn launch_detached(exec_path: str, arg: str) -> bool needs { std.sys.Process } {
+    let argv: Vec<str> = if arg.is_empty() { ["-f", exec_path.clone()] } else { ["-f", exec_path.clone(), arg.clone()] }
+    let (ok, _) = run_cmd_args("setsid", argv)
+    ok
+}
+
+fn check_service(label: str, pid_name: str, pattern: str) -> ServiceStatus needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let pid = read_pid(pid_name)
+    if pid_alive(pid) {
+        return ServiceStatus { name: label.clone(), running: true, pid: pid }
+    }
+    let (ok, out) = run_cmd_args("pgrep", ["-f", pattern.clone()])
+    if ok && !out.trim().is_empty() {
+        let first = out.lines()[0].trim().clone()
+        return ServiceStatus { name: label.clone(), running: true, pid: first }
+    }
+    ServiceStatus { name: label.clone(), running: false, pid: "" }
+}
+
+fn print_usage() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let msg = """
+blood_ctl — Native Blood control plane for mint-blood-suite (Linux Mint Xfce)
+
+Usage:
+  blood_ctl theme list                     List available theme presets (JSON)
+  blood_ctl theme set <preset>             Update config.json, GTK CSS & live-reload via SIGUSR2
+  blood_ctl config show                    Print active config.json
+  blood_ctl config get <dotted.key>        Read a single config field
+  blood_ctl config set <key> <value>       Write config field & live-reload running UIs
+  blood_ctl signal <notch|search|browser|windows> <usr1|usr2|term>
+  blood_ctl start [--with-tiler]           Start detached background services via setsid -f
+  blood_ctl stop                           Stop background services
+  blood_ctl restart [--with-tiler]         Restart background services
+  blood_ctl status                         Show running service status (JSON)
+  blood_ctl doctor                         Check installed binaries, tools & configs (JSON)
+"""
+    std.sys.Stdio.write_out(msg)?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            run_cli()?
+            0u8
+        } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("blood_ctl: I/O error")
+                1u8
+            }
+        }
+    }
+}
+
+fn run_cli() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if args.len() == 0 {
+        print_usage()?
+        return
+    }
+    let cmd = args[0]
+    let cfg_path = blood_core.config_path()
+    let cfg = blood_core.load_config(cfg_path)
+
+    if cmd == "theme" {
+        let sub = if args.len() >= 2 { args[1] } else { "list" }
+        if sub == "list" {
+            std.sys.Stdio.write_out("${std.json.encode(blood_core.preset_names())}\n")?
+            return
+        }
+        if sub == "set" && args.len() >= 3 {
+            let name = args[2]
+            if apply_theme_preset(cfg, name) is .Some(next) {
+                blood_core.save_config(cfg_path, next)?
+                let css_p = gtk_css_path()
+                let css_parent = try { std.path.parent(css_p)? } catch { NotFound => "." }
+                blood_core.ensure_dir(css_parent)?
+                let merged = merge_gtk_css(blood_core.read_text_or(css_p, ""), next.theme.accent_glow)
+                std.sys.write_text(css_p, merged)?
+                signal_reload_all()
+                std.sys.Stdio.write_out("{\"ok\":true,\"preset\":\"${next.preset}\",\"accent_glow\":\"${next.theme.accent_glow}\"}\n")?
+            } else {
+                std.sys.Stdio.eprintln("blood_ctl: unknown theme preset '${name}'")
+            }
+            return
+        }
+        print_usage()?
+        return
+    }
+
+    if cmd == "config" {
+        let sub = if args.len() >= 2 { args[1] } else { "show" }
+        if sub == "show" {
+            std.sys.Stdio.write_out("${std.json.encode(cfg)}\n")?
+            return
+        }
+        if sub == "get" && args.len() >= 3 {
+            if get_config_key(cfg, args[2]) is .Some(val) {
+                std.sys.Stdio.write_out("${val}\n")?
+            } else {
+                std.sys.Stdio.eprintln("blood_ctl: unknown key '${args[2]}'")
+            }
+            return
+        }
+        if sub == "set" && args.len() >= 4 {
+            if set_config_key(cfg, args[2], args[3]) is .Some(next) {
+                blood_core.save_config(cfg_path, next)?
+                if args[2] == "preset" || args[2] == "theme.preset" || args[2] == "theme.accent_glow" {
+                    let css_p = gtk_css_path()
+                    let css_parent = try { std.path.parent(css_p)? } catch { NotFound => "." }
+                    blood_core.ensure_dir(css_parent)?
+                    std.sys.write_text(css_p, merge_gtk_css(blood_core.read_text_or(css_p, ""), next.theme.accent_glow))?
+                }
+                signal_reload_all()
+                std.sys.Stdio.write_out("{\"ok\":true,\"key\":\"${args[2]}\",\"value\":\"${args[3]}\"}\n")?
+            } else {
+                std.sys.Stdio.eprintln("blood_ctl: unknown key '${args[2]}'")
+            }
+            return
+        }
+        print_usage()?
+        return
+    }
+
+    if cmd == "signal" && args.len() >= 3 {
+        let ok = send_signal(args[1], args[2])
+        std.sys.Stdio.write_out("{\"ok\":${if ok { "true" } else { "false" }}}\n")?
+        return
+    }
+
+    if cmd == "status" {
+        let list: Vec<ServiceStatus> = [
+            check_service("notch", "notch", "blood_notch_ui"),
+            check_service("clip-watcher", "clip", "blood_search_ui --watch-clip"),
+            check_service("search-daemon", "search", "blood_search_ui --daemon"),
+            check_service("auto-tiler", "tiler", "blood_windows_ui --watch"),
+        ]
+        std.sys.Stdio.write_out("${std.json.encode(list)}\n")?
+        return
+    }
+
+    if cmd == "start" || cmd == "restart" {
+        let with_tiler = args.len() >= 2 && args[1] == "--with-tiler"
+        if cmd == "restart" {
+            for pat in ["blood_notch_ui", "blood_search_ui --watch-clip", "blood_search_ui --daemon", "blood_windows_ui --watch"] {
+                let _ = run_cmd_args("pkill", ["-f", pat.clone()])
+            }
+        }
+        let bdir = bin_dir()
+        let _ = launch_detached(std.path.join(bdir, "blood_notch_ui"), "")
+        let _ = launch_detached(std.path.join(bdir, "blood_search_ui"), "--watch-clip")
+        let _ = launch_detached(std.path.join(bdir, "blood_search_ui"), "--daemon")
+        if with_tiler {
+            let _ = launch_detached(std.path.join(bdir, "blood_windows_ui"), "--watch")
+        }
+        std.sys.Stdio.write_out("{\"ok\":true,\"action\":\"${cmd}\"}\n")?
+        return
+    }
+
+    if cmd == "stop" {
+        for pat in ["blood_notch_ui", "blood_search_ui --watch-clip", "blood_search_ui --daemon", "blood_windows_ui --watch"] {
+            let _ = run_cmd_args("pkill", ["-f", pat.clone()])
+        }
+        std.sys.Stdio.write_out("{\"ok\":true,\"action\":\"stop\"}\n")?
+        return
+    }
+
+    if cmd == "doctor" {
+        let bdir = bin_dir()
+        let checks: Vec<DoctorCheck> = [
+            DoctorCheck { name: "blood", ok: which_exists("blood"), detail: "Blood compiler toolchain" },
+            DoctorCheck { name: "blood_search", ok: which_exists("blood_search") || (try { std.sys.Fs.exists(std.path.join(bdir, "blood_search"))? } catch { std.sys.IoError { .. } => false }), detail: "Native Blood search binary" },
+            DoctorCheck { name: "blood_windows", ok: which_exists("blood_windows") || (try { std.sys.Fs.exists(std.path.join(bdir, "blood_windows"))? } catch { std.sys.IoError { .. } => false }), detail: "Native Blood windows binary" },
+            DoctorCheck { name: "blood_browser", ok: which_exists("blood_browser") || (try { std.sys.Fs.exists(std.path.join(bdir, "blood_browser"))? } catch { std.sys.IoError { .. } => false }), detail: "Native Blood browser binary" },
+            DoctorCheck { name: "blood_notch", ok: which_exists("blood_notch") || (try { std.sys.Fs.exists(std.path.join(bdir, "blood_notch"))? } catch { std.sys.IoError { .. } => false }), detail: "Native Blood notch binary" },
+            DoctorCheck { name: "wmctrl", ok: which_exists("wmctrl"), detail: "X11 window control" },
+            DoctorCheck { name: "xdotool", ok: which_exists("xdotool"), detail: "Active window & typing" },
+            DoctorCheck { name: "xrandr", ok: which_exists("xrandr"), detail: "Multi-monitor geometry" },
+            DoctorCheck { name: "xprop", ok: which_exists("xprop"), detail: "Auto-tiling event watcher" },
+            DoctorCheck { name: "playerctl", ok: which_exists("playerctl"), detail: "MPRIS media controls" },
+            DoctorCheck { name: "dbus-monitor", ok: which_exists("dbus-monitor"), detail: "Live desktop notifications" },
+            DoctorCheck { name: "whisper-cli", ok: which_exists("whisper-cli") || which_exists("whisper"), detail: "Optional offline voice dictation" },
+        ]
+        std.sys.Stdio.write_out("${std.json.encode(checks)}\n")?
+        return
+    }
+
+    print_usage()?
+}

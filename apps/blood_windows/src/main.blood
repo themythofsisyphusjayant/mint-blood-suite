@@ -116,6 +116,34 @@ fn run_cli() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } f
         std.sys.Stdio.write_out("${std.json.encode(load_rules(rules_path()))}\n")?
         return
     }
+    if cmd == "monitors" {
+        let mons = parse_xrandr_monitors(run_cmd_args("xrandr", ["--current"]))
+        std.sys.Stdio.write_out("${std.json.encode(mons)}\n")?
+        return
+    }
+    if cmd == "apply-rules" {
+        let rules = load_rules(rules_path())
+        let mons = parse_xrandr_monitors(run_cmd_args("xrandr", ["--current"]))
+        let prim = monitor_for_point(mons, 0, 0)
+        let wa = work_area_for_monitor(prim, cfg.windows)
+        let applied: u64 = 0
+        for w in list_windows_live() {
+            if match_rule(w.wm_class, rules) is .Some(r) {
+                if r.workspace >= 0 && r.workspace != w.desktop {
+                    let _ = run_cmd_args("wmctrl", ["-i", "-r", w.id.clone(), "-t", "${r.workspace}"])
+                    applied += 1
+                }
+                if !r.snap_zone.is_empty() {
+                    if snap_rect(wa, r.snap_zone) is .Some(rect) {
+                        apply_rect(w.id, rect)
+                        applied += 1
+                    }
+                }
+            }
+        }
+        std.sys.Stdio.write_out("{\"ok\":true,\"applied\":${applied}}\n")?
+        return
+    }
     if cmd == "list" {
         std.sys.Stdio.write_out("${std.json.encode(list_windows_live())}\n")?
         return

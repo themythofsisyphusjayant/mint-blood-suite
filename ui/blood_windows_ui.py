@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """
 blood_windows_ui — Quick window switcher, snap-zone preview HUD, and optional auto-tiling daemon.
 Powered by the native Blood `blood_windows` binary.
@@ -198,6 +198,7 @@ class BloodWindowsHUD(Gtk.Window):
             ("+ Ratio", "__ratio_inc__", 1, 3),
             ("▦ Grid", "__tile_grid__", 2, 3),
             ("⫼ Cols", "__tile_cols__", 3, 3),
+            ("⇄ Rules", "__apply_rules__", 0, 4),
         ]
         for label, zone, col, row in zones:
             btn = Gtk.Button(label=label)
@@ -206,7 +207,10 @@ class BloodWindowsHUD(Gtk.Window):
             if not zone.startswith("__"):
                 btn.connect("enter-notify-event", lambda _w, _e, z=zone: self.preview.show_zone(z))
                 btn.connect("leave-notify-event", lambda _w, _e: self.preview.hide())
-            grid.attach(btn, col, row, 1, 1)
+            if zone == "__apply_rules__":
+                grid.attach(btn, 0, 4, 4, 1)
+            else:
+                grid.attach(btn, col, row, 1, 1)
         root.pack_start(grid, False, False, 0)
 
         w_hdr = Gtk.Label(label="Open Windows (Enter to focus)", xalign=0)
@@ -259,6 +263,8 @@ class BloodWindowsHUD(Gtk.Window):
             run_bw("ratio-inc")
         elif zone == "__ratio_dec__":
             run_bw("ratio-dec")
+        elif zone == "__apply_rules__":
+            run_bw("apply-rules")
         else:
             row = self.listbox.get_selected_row()
             if row and row.get_index() < len(self.windows):
