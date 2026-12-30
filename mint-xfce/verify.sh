@@ -10,7 +10,18 @@ blood check
 blood test
 
 echo "==> Checking shell scripts"
-bash -n mint-xfce/install.sh mint-xfce/keybindings.sh mint-xfce/uninstall.sh mint-xfce/verify.sh
+bash -n mint-xfce/install.sh mint-xfce/keybindings.sh mint-xfce/start.sh mint-xfce/uninstall.sh mint-xfce/verify.sh
+
+echo "==> Checking .desktop and autostart templates"
+for f in mint-xfce/autostart/*.desktop mint-xfce/desktop/*.desktop; do
+  grep -q '^\[Desktop Entry\]$' "$f"
+  grep -q '^Exec=@BIN_DIR@/' "$f"
+done
+for f in mint-xfce/autostart/*.desktop; do
+  grep -q '^OnlyShowIn=XFCE;$' "$f"
+  grep -q '^X-GNOME-Autostart-enabled=true$' "$f"
+done
+echo "  .desktop & autostart entries ok"
 
 echo "==> Checking Python UI bridges"
 python3 -m py_compile ui/blood_notch_ui.py ui/blood_search_ui.py ui/blood_windows_ui.py ui/blood_browser_ui.py

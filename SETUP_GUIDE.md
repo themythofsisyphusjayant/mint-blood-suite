@@ -65,14 +65,34 @@ Add these lines to `~/.bashrc` (and/or `~/.profile` so GUI launchers see them af
 export PATH="$HOME/.local/bin:$HOME/.blood/bin:$PATH"
 ```
 
-### Start the background components now
+### Start detached now & auto-start on boot/login
 
-You don't need to reboot — run them right away (autostart handles future logins):
+Only **two** services stay running in the background: `blood_notch_ui` and `blood_search_ui --watch-clip` (`blood_search_ui`, `blood_windows_ui`, and `blood_browser_ui` open on demand via hotkeys).
+
+Use the installed `blood-start` helper so they detach cleanly and survive closing the terminal:
 
 ```bash
-nohup ~/.local/bin/blood_notch_ui >/dev/null 2>&1 &
-nohup ~/.local/bin/blood_search_ui --watch-clip >/dev/null 2>&1 &
+blood-start          # start detached (skips if already running)
+blood-start status   # check running status
+blood-start restart  # restart both services
+blood-start stop     # stop both services
 ```
+
+Or launch manually with `setsid -f`:
+
+```bash
+setsid -f ~/.local/bin/blood_notch_ui </dev/null >/dev/null 2>&1
+setsid -f ~/.local/bin/blood_search_ui --watch-clip </dev/null >/dev/null 2>&1
+```
+
+On future boots/logins, Xfce automatically starts both via `~/.config/autostart/blood-notch.desktop` and `~/.config/autostart/blood-clip-watcher.desktop`:
+- **GUI check:** **Settings → Session and Startup → Application Autostart** (confirm **Blood Notch** and **Blood Clipboard Watcher** are checked).
+- **Terminal check:** `grep Exec ~/.config/autostart/blood-*.desktop` (ensure `@BIN_DIR@` was replaced with your real `~/.local/bin` path).
+- **Optional 2s compositor delay on slow boots:**
+  ```bash
+  sed -i "s|^Exec=\(.*\)|Exec=sh -c 'sleep 2 \&\& exec \1'|" ~/.config/autostart/blood-notch.desktop
+  ```
+- *(Note: GTK3/X11 overlays require an active Xfce session, so `~/.config/autostart/` is preferred over a system-level `systemd` unit or `graphical-session.target` user unit. With Mint auto-login enabled, they appear right after boot.)*
 
 ---
 
