@@ -29,13 +29,20 @@ pub struct HistoryEntry {
 }
 
 @derive(std.Json, Eq, Show)
+pub struct Suggestion {
+    pub title: str,
+    pub url: str,
+    pub kind: str,
+}
+
+@derive(Copy, std.Json, Eq, Show)
 pub struct BrowserStats {
     pub bookmarks: u64,
     pub history: u64,
     pub block_rules: u64,
+    pub blocked_total: u64,
 }
 
-/// Minimal percent-encoding for search query strings.
 pub fn encode_query_component(s: str) -> str {
     let out = std.bytes.Bytes.with_capacity(s.len() + 8)
     let i: u64 = 0
@@ -59,7 +66,6 @@ pub fn encode_query_component(s: str) -> str {
     out.to_str() ?? ""
 }
 
-/// Extract lowercase hostname from a URL (strips scheme, userinfo, path, query, fragment, port).
 pub fn extract_host(url: str) -> str {
     let s = url.trim()
     let after_scheme = try {
@@ -68,7 +74,6 @@ pub fn extract_host(url: str) -> str {
     } catch {
         NotFound => s.clone(),
     }
-    // Trim path, query, fragment.
     let end = after_scheme.len()
     let i: u64 = 0
     while i < after_scheme.len() {
@@ -80,14 +85,12 @@ pub fn extract_host(url: str) -> str {
         i += 1
     }
     let authority = after_scheme[0..end]
-    // Strip userinfo@ if present.
     let host_port = try {
         let at = authority.find("@")?
         authority[at + 1..authority.len()]
     } catch {
         NotFound => authority,
     }
-    // Strip :port (ignore IPv6 bracketed hosts for simplicity).
     let host = if !host_port.starts_with("[") {
         try {
             let colon = host_port.find(":")?
@@ -101,52 +104,35 @@ pub fn extract_host(url: str) -> str {
     std.text.ascii_lower_str(host.trim())
 }
 
-/// Resolve omnibar input into a URL (supports schemes, bangs, bare domains, and DuckDuckGo search).
 pub fn resolve_omnibar(input: str) -> ResolvedUrl {
     let trimmed = input.trim()
     if trimmed.is_empty() {
         return ResolvedUrl { url: "https://duckduckgo.com", kind: "home", original: "" }
     }
-
-    // Explicit scheme.
     if trimmed.starts_with("http://") || trimmed.starts_with("https://") || trimmed.starts_with("file://") || trimmed.starts_with("about:") {
         return ResolvedUrl { url: trimmed.clone(), kind: "url", original: trimmed.clone() }
     }
-
-    // Quick bangs (!gh, !yt, !wiki, !ddg, !mint, !blood).
     if trimmed.starts_with("!") {
         let sp = try { trimmed.find(" ")? } catch { NotFound => trimmed.len() }
         let bang = std.text.ascii_lower_str(trimmed[0..sp].clone())
         let rest = if sp < trimmed.len() { trimmed[sp + 1..trimmed.len()].trim().clone() } else { "" }
         let q = encode_query_component(rest)
-        if bang == "!gh" {
-            return ResolvedUrl { url: "https://github.com/search?q=${q}", kind: "bang", original: trimmed.clone() }
-        } else if bang == "!yt" {
-            return ResolvedUrl { url: "https://www.youtube.com/results?search_query=${q}", kind: "bang", original: trimmed.clone() }
-        } else if bang == "!wiki" {
-            return ResolvedUrl { url: "https://en.wikipedia.org/wiki/Special:Search?search=${q}", kind: "bang", original: trimmed.clone() }
-        } else if bang == "!mint" {
-            return ResolvedUrl { url: "https://forums.linuxmint.com/search.php?keywords=${q}", kind: "bang", original: trimmed.clone() }
-        } else if bang == "!blood" {
-            return ResolvedUrl { url: "https://github.com/search?q=${q}+language%3Ablood", kind: "bang", original: trimmed.clone() }
-        }
+        if bang == "!gh" { return ResolvedUrl { url: "https://github.com/search?q=${q}", kind: "bang", original: trimmed.clone() } }
+        if bang == "!yt" { return ResolvedUrl { url: "https://www.youtube.com/results?search_query=${q}", kind: "bang", original: trimmed.clone() } }
+        if bang == "!wiki" { return ResolvedUrl { url: "https://en.wikipedia.org/wiki/Special:Search?search=${q}", kind: "bang", original: trimmed.clone() } }
+        if bang == "!mint" { return ResolvedUrl { url: "https://forums.linuxmint.com/search.php?keywords=${q}", kind: "bang", original: trimmed.clone() } }
+        if bang == "!blood" { return ResolvedUrl { url: "https://github.com/search?q=${q}+language%3Ablood", kind: "bang", original: trimmed.clone() } }
     }
-
-    // Localhost shortcut.
     if trimmed.starts_with("localhost") && (trimmed.len() == 9 || trimmed.byte(9) == ':' || trimmed.byte(9) == '/') {
         return ResolvedUrl { url: "http://${trimmed}", kind: "url", original: trimmed.clone() }
     }
-
-    // Bare domain heuristic: no spaces, contains a dot, not starting/ending with dot.
     if !trimmed.contains(" ") && trimmed.contains(".") && !trimmed.starts_with(".") && !trimmed.ends_with(".") {
         return ResolvedUrl { url: "https://${trimmed}", kind: "url", original: trimmed.clone() }
     }
-
     let q = encode_query_component(trimmed)
     ResolvedUrl { url: "https://duckduckgo.com/?q=${q}", kind: "search", original: trimmed.clone() }
 }
 
-/// Built-in privacy / ad / tracker domain blocklist.
 pub fn builtin_block_rules() -> Vec<str> {
     [
         "doubleclick.net",
@@ -178,22 +164,28 @@ pub fn builtin_block_rules() -> Vec<str> {
     ]
 }
 
-/// Normalize a single blocklist line (supports plain domains and EasyList `||domain^`).
+/// Normalize plain domain, EasyList `||domain^`, or hosts-file `0.0.0.0 domain` rule.
 pub fn normalize_rule(line: str) -> Option<str> {
     let t = line.trim()
     if t.is_empty() || t.starts_with("#") || t.starts_with("!") {
         return .None
     }
-    let s = if t.starts_with("||") { t[2..t.len()].clone() } else { t.clone() }
-    let s2 = if s.ends_with("^") { s[0..s.len() - 1].clone() } else { s.clone() }
+    let body = if t.starts_with("0.0.0.0 ") {
+        t[8..t.len()].trim().clone()
+    } else if t.starts_with("127.0.0.1 ") {
+        t[10..t.len()].trim().clone()
+    } else {
+        t.clone()
+    }
+    let s = if body.starts_with("||") { body[2..body.len()].clone() } else { body }
+    let s2 = if s.ends_with("^") { s[0..s.len() - 1].clone() } else { s }
     let clean = std.text.ascii_lower_str(s2.trim())
-    if clean.is_empty() || !clean.contains(".") {
+    if clean.is_empty() || !clean.contains(".") || clean == "localhost.localdomain" || clean.contains(" ") {
         return .None
     }
     .Some(clean)
 }
 
-/// Check if a URL matches any domain/subdomain rule in the blocklist.
 pub fn check_url_blocked(url: str, rules: Vec<str>) -> BlockVerdict {
     let host = extract_host(url)
     if host.is_empty() {
@@ -201,9 +193,7 @@ pub fn check_url_blocked(url: str, rules: Vec<str>) -> BlockVerdict {
     }
     for rule in rules {
         let r = std.text.ascii_lower_str(rule.trim())
-        if r.is_empty() {
-            continue
-        }
+        if r.is_empty() { continue }
         if host == r || host.ends_with(".${r}") {
             return BlockVerdict { blocked: true, host: host, rule: r }
         }
@@ -211,7 +201,24 @@ pub fn check_url_blocked(url: str, rules: Vec<str>) -> BlockVerdict {
     BlockVerdict { blocked: false, host: host, rule: "" }
 }
 
-/// Load default + custom user blocklist rules.
+pub fn build_suggestions(query: str, bookmarks: Vec<Bookmark>, history: Vec<HistoryEntry>, limit: u64) -> Vec<Suggestion> {
+    let q = query.trim()
+    let out: Vec<Suggestion> = []
+    for bm in bookmarks {
+        if q.is_empty() || blood_core.fuzzy_score(q, bm.title).matched || blood_core.fuzzy_score(q, bm.url).matched {
+            out.push(Suggestion { title: bm.title.clone(), url: bm.url.clone(), kind: "bookmark" })
+        }
+        if out.len() >= limit { return out }
+    }
+    for h in history {
+        if q.is_empty() || blood_core.fuzzy_score(q, h.title).matched || blood_core.fuzzy_score(q, h.url).matched {
+            out.push(Suggestion { title: h.title.clone(), url: h.url.clone(), kind: "history" })
+        }
+        if out.len() >= limit { return out }
+    }
+    out
+}
+
 pub fn load_block_rules(custom_path: str) -> Vec<str> needs { std.sys.Fs } {
     let rules = builtin_block_rules()
     let raw = blood_core.read_text_or(custom_path, "")
@@ -223,7 +230,6 @@ pub fn load_block_rules(custom_path: str) -> Vec<str> needs { std.sys.Fs } {
     rules
 }
 
-/// Default bookmarks for a fresh Mint Xfce Blood Browser install.
 pub fn default_bookmarks() -> Vec<Bookmark> {
     [
         Bookmark { title: "Blood Language", url: "https://blood-lang.org", folder: "Dev" },
@@ -235,14 +241,8 @@ pub fn default_bookmarks() -> Vec<Bookmark> {
 
 pub fn load_bookmarks(path: str) -> Vec<Bookmark> needs { std.sys.Fs } {
     let raw = blood_core.read_text_or(path, "")
-    if raw.is_empty() {
-        return default_bookmarks()
-    }
-    try {
-        std.json.decode<Vec<Bookmark>>(raw)?
-    } catch {
-        std.json.Bad { .. } => default_bookmarks(),
-    }
+    if raw.is_empty() { return default_bookmarks() }
+    try { std.json.decode<Vec<Bookmark>>(raw)? } catch { std.json.Bad { .. } => default_bookmarks() }
 }
 
 pub fn save_bookmarks(path: str, items: Vec<Bookmark>) needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -253,15 +253,32 @@ pub fn save_bookmarks(path: str, items: Vec<Bookmark>) needs { std.sys.Fs } fail
 
 pub fn load_history(path: str) -> Vec<HistoryEntry> needs { std.sys.Fs } {
     let raw = blood_core.read_text_or(path, "[]")
-    try {
-        std.json.decode<Vec<HistoryEntry>>(raw)?
-    } catch {
-        std.json.Bad { .. } => [],
-    }
+    try { std.json.decode<Vec<HistoryEntry>>(raw)? } catch { std.json.Bad { .. } => [] }
 }
 
 pub fn save_history(path: str, items: Vec<HistoryEntry>) needs { std.sys.Fs } fails { std.sys.IoError } {
     let parent = try { std.path.parent(path)? } catch { NotFound => "." }
     blood_core.ensure_dir(parent)?
     std.sys.write_text(path, std.json.encode(items))?
+}
+
+pub fn load_session(path: str) -> Vec<str> needs { std.sys.Fs } {
+    let raw = blood_core.read_text_or(path, "[]")
+    try { std.json.decode<Vec<str>>(raw)? } catch { std.json.Bad { .. } => [] }
+}
+
+pub fn save_session(path: str, urls: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let parent = try { std.path.parent(path)? } catch { NotFound => "." }
+    blood_core.ensure_dir(parent)?
+    std.sys.write_text(path, std.json.encode(urls))?
+}
+
+pub fn load_blocked_count(path: str) -> u64 needs { std.sys.Fs } {
+    blood_core.parse_leading_u64(blood_core.read_text_or(path, "0")) ?? 0
+}
+
+pub fn save_blocked_count(path: str, count: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let parent = try { std.path.parent(path)? } catch { NotFound => "." }
+    blood_core.ensure_dir(parent)?
+    std.sys.write_text(path, "${count}\n")?
 }

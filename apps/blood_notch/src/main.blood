@@ -4,8 +4,20 @@ fn notif_path() -> str needs { std.sys.Env } {
     std.path.join(blood_core.data_dir(), "notifications.json")
 }
 
+fn shelf_path() -> str needs { std.sys.Env } {
+    std.path.join(blood_core.data_dir(), "shelf.json")
+}
+
+fn timer_path() -> str needs { std.sys.Env } {
+    std.path.join(blood_core.data_dir(), "timer.json")
+}
+
 fn cpu_cache_path() -> str needs { std.sys.Env } {
     std.path.join(blood_core.data_dir(), "cpu_prev.json")
+}
+
+fn net_cache_path() -> str needs { std.sys.Env } {
+    std.path.join(blood_core.data_dir(), "net_prev.json")
 }
 
 fn run_cmd_args(program: str, args: Vec<str>) -> str needs { std.sys.Process } {
@@ -15,9 +27,27 @@ fn run_cmd_args(program: str, args: Vec<str>) -> str needs { std.sys.Process } {
         let out = std.sys.Process.run(cmd)?
         out.stdout.clone()
     } catch {
-        std.sys.IoError { .. } => "",
-        std.sys.Nonzero { .. } => "",
+        std.sys.IoError { .. } => {
+            let fallback = ""
+            fallback
+        }
+        std.sys.Nonzero { .. } => {
+            let fallback = ""
+            fallback
+        }
     }
+}
+
+fn save_json_best_effort(path: str, payload: str) needs { std.sys.Fs } {
+    let saved = try {
+        let parent = try { std.path.parent(path)? } catch { NotFound => "." }
+        blood_core.ensure_dir(parent)?
+        std.sys.write_text(path, payload)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+    let _ = saved
 }
 
 fn read_cpu_percent() -> u64 needs { std.sys.Env, std.sys.Fs } {
@@ -31,13 +61,7 @@ fn read_cpu_percent() -> u64 needs { std.sys.Env, std.sys.Fs } {
         } else {
             Option.None
         }
-        try {
-            let parent = try { std.path.parent(p)? } catch { NotFound => "." }
-            blood_core.ensure_dir(parent)?
-            std.sys.write_text(p, std.json.encode(curr))?
-        } catch {
-            std.sys.IoError { .. } => {}
-        }
+        save_json_best_effort(p, std.json.encode(curr))
         if prev_opt is .Some(prev) {
             return cpu_percent_between(prev, curr)
         }
@@ -45,36 +69,71 @@ fn read_cpu_percent() -> u64 needs { std.sys.Env, std.sys.Fs } {
     0
 }
 
-fn build_snapshot() -> NotchSnapshot needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+fn read_net_speed(now_s: i64) -> NetSpeed needs { std.sys.Env, std.sys.Fs } {
+    let raw = blood_core.read_text_or("/proc/net/dev", "")
+    let curr = parse_proc_net_dev(raw, now_s)
+    let p = net_cache_path()
+    let prev_raw = blood_core.read_text_or(p, "")
+    let prev_opt: Option<NetSample> = if !prev_raw.is_empty() {
+        try { Option.Some(std.json.decode<NetSample>(prev_raw)?) } catch { std.json.Bad { .. } => Option.None }
+    } else {
+        Option.None
+    }
+    save_json_best_effort(p, std.json.encode(curr))
+    if prev_opt is .Some(prev) {
+        net_speed_between(prev, curr)
+    } else {
+        NetSpeed { rx_kbps: 0, tx_kbps: 0 }
+    }
+}
+
+fn build_snapshot() -> NotchSnapshot needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let now_s = blood_core.now_unix_s()
     let clock = run_cmd_args("date", ["+%H:%M"]).trim().clone()
     let date_s = run_cmd_args("date", ["+%a %d %b"]).trim().clone()
     let cpu = read_cpu_percent()
+    let temp_c = read_cpu_temp_c()
     let mem = parse_proc_meminfo(blood_core.read_text_or("/proc/meminfo", ""))
+    let net = read_net_speed(now_s)
     let battery = read_battery()
-    let media_raw = run_cmd_args("playerctl", ["metadata", "--format", "{{status}}\t{{artist}}\t{{title}}"])
+    let media_raw = run_cmd_args("playerctl", ["metadata", "--format", "{{status}}\t{{artist}}\t{{title}}\t{{mpris:artUrl}}"])
     let media = parse_media_line(media_raw)
+    let timer = eval_timer(load_timer(timer_path()), now_s)
+    let ws = parse_wmctrl_desktops(run_cmd_args("wmctrl", ["-d"]))
     let notifications = load_notifications(notif_path())
+    let shelf = load_shelf(shelf_path())
     NotchSnapshot {
         clock: if clock.is_empty() { "--:--" } else { clock },
         date: if date_s.is_empty() { "" } else { date_s },
         cpu_percent: cpu,
+        cpu_temp_c: temp_c,
         mem: mem,
+        net: net,
         battery: battery,
         media: media,
+        timer: timer,
+        workspaces: ws,
         notifications: notifications,
+        shelf: shelf,
     }
 }
 
 fn print_usage() needs { std.sys.Stdio } fails { std.sys.IoError } {
     let msg = """
-blood_notch — Dynamic Notch telemetry daemon & MPRIS controller for Linux Mint Xfce
+blood_notch — Dynamic Notch telemetry, timer, shelf & MPRIS engine for Linux Mint Xfce
 
 Usage:
-  blood_notch snapshot                  Output full Notch JSON snapshot
-  blood_notch pill                      Output compact collapsed notch pill text
-  blood_notch media <play-pause|next|prev>  Control active MPRIS player via playerctl
-  blood_notch notify-add <app> <text>   Push notification onto Notch queue
-  blood_notch notify-clear              Clear Notch notification queue
+  blood_notch snapshot                         Output full Notch JSON snapshot
+  blood_notch pill                             Output compact collapsed notch pill text
+  blood_notch media <play-pause|next|prev>     Control active MPRIS player via playerctl
+  blood_notch timer-start [minutes]            Start Pomodoro/focus timer (default 25 min)
+  blood_notch timer-stop                       Stop focus timer
+  blood_notch timer-status                     Show focus timer JSON
+  blood_notch notify-add <app> <text>          Push notification onto Notch queue
+  blood_notch notify-clear                     Clear Notch notification queue
+  blood_notch shelf-add <path>                 Add file path to Notch shelf
+  blood_notch shelf-list                       List shelf file paths (JSON)
+  blood_notch shelf-clear                      Clear Notch file shelf
 """
     std.sys.Stdio.write_out(msg)?
 }
@@ -89,32 +148,25 @@ pub fn main() -> u8 {
                 std.sys.Stdio.eprintln("blood_notch: I/O error")
                 1u8
             }
-            std.Malformed { .. } => {
-                std.sys.Stdio.eprintln("blood_notch: invalid input")
-                1u8
-            }
         }
     }
 }
 
-fn run_cli() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+fn run_cli() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
     let args = std.os.args()
     if args.len() == 0 {
-        let snap = build_snapshot()
-        std.sys.Stdio.write_out("${std.json.encode(snap)}\n")?
+        std.sys.Stdio.write_out("${std.json.encode(build_snapshot())}\n")?
         return
     }
     let cmd = args[0]
 
     if cmd == "snapshot" {
-        let snap = build_snapshot()
-        std.sys.Stdio.write_out("${std.json.encode(snap)}\n")?
+        std.sys.Stdio.write_out("${std.json.encode(build_snapshot())}\n")?
         return
     }
 
     if cmd == "pill" {
-        let snap = build_snapshot()
-        std.sys.Stdio.write_out("${format_collapsed_pill(snap)}\n")?
+        std.sys.Stdio.write_out("${format_collapsed_pill(build_snapshot())}\n")?
         return
     }
 
@@ -125,6 +177,34 @@ fn run_cli() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } f
             let _ = run_cmd_args("playerctl", [norm.clone()])
         }
         std.sys.Stdio.write_out("{\"ok\":true}\n")?
+        return
+    }
+
+    if cmd == "timer-start" {
+        let mins: i64 = if args.len() >= 2 {
+            let parsed = blood_core.parse_leading_u64(args[1]) ?? 25
+            if parsed == 0 { 25 } else { parsed.to_i64() }
+        } else {
+            25
+        }
+        let now_s = blood_core.now_unix_s()
+        let total = mins * 60
+        let t = FocusTimer { active: true, end_unix_s: now_s + total, remaining_s: total, total_s: total }
+        save_timer(timer_path(), t)?
+        std.sys.Stdio.write_out("${std.json.encode(t)}\n")?
+        return
+    }
+
+    if cmd == "timer-stop" {
+        let t = FocusTimer { active: false, end_unix_s: 0, remaining_s: 0, total_s: 1500 }
+        save_timer(timer_path(), t)?
+        std.sys.Stdio.write_out("${std.json.encode(t)}\n")?
+        return
+    }
+
+    if cmd == "timer-status" {
+        let t = eval_timer(load_timer(timer_path()), blood_core.now_unix_s())
+        std.sys.Stdio.write_out("${std.json.encode(t)}\n")?
         return
     }
 
@@ -146,6 +226,36 @@ fn run_cli() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } f
     if cmd == "notify-clear" {
         let empty: Vec<NotchNotification> = []
         save_notifications(notif_path(), empty)?
+        std.sys.Stdio.write_out("{\"ok\":true}\n")?
+        return
+    }
+
+    if cmd == "shelf-add" && args.len() >= 2 {
+        let p = shelf_path()
+        let items = load_shelf(p)
+        let next: Vec<str> = []
+        let target = args[1].trim().clone()
+        if !target.is_empty() {
+            next.push(target.clone())
+        }
+        for item in items {
+            if item != target && next.len() < 12 {
+                next.push(item.clone())
+            }
+        }
+        save_shelf(p, next)?
+        std.sys.Stdio.write_out("${std.json.encode(next)}\n")?
+        return
+    }
+
+    if cmd == "shelf-list" {
+        std.sys.Stdio.write_out("${std.json.encode(load_shelf(shelf_path()))}\n")?
+        return
+    }
+
+    if cmd == "shelf-clear" {
+        let empty: Vec<str> = []
+        save_shelf(shelf_path(), empty)?
         std.sys.Stdio.write_out("{\"ok\":true}\n")?
         return
     }

@@ -39,3 +39,29 @@ test "parse_leading_u64 parses numeric prefixes" {
     assert parse_leading_u64("  4290 kB") == .Some(4290)
     assert parse_leading_u64("abc") == .None
 }
+
+test "theme_preset resolves built-in themes" {
+    assert theme_preset("crimson") is .Some(_)
+    assert theme_preset("catppuccin") is .Some(_)
+    assert theme_preset("nord") is .Some(_)
+    assert theme_preset("emerald") is .Some(_)
+    assert theme_preset("gruvbox") is .Some(_)
+    assert theme_preset("nonexistent") is .None
+}
+
+test "SuiteConfig persists with MemFs" {
+    provide { std.sys.MemFs } {
+        let cfg = default_config()
+        cfg.windows.gap = 16
+        save_config("/cfg/config.json", cfg)?
+        let loaded = load_config("/cfg/config.json")
+        assert loaded.windows.gap == 16
+        assert loaded.preset == "crimson"
+    }
+}
+
+test "now_unix_s works with Fixed clock" {
+    provide { std.sys.Clock.Fixed } {
+        assert now_unix_s() == 0
+    }
+}

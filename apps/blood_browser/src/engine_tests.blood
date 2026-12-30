@@ -22,25 +22,39 @@ test "check_url_blocked matches exact and subdomain rules" {
     assert !check_url_blocked("https://blood-lang.org", rules).blocked
 }
 
-test "normalize_rule parses EasyList and plain domains" {
+test "normalize_rule parses EasyList, hosts files, and plain domains" {
     assert normalize_rule("||ads.example.com^") == .Some("ads.example.com")
+    assert normalize_rule("0.0.0.0 tracker.example.net") == .Some("tracker.example.net")
+    assert normalize_rule("127.0.0.1 localhost.localdomain") is .None
     assert normalize_rule("# comment line") is .None
     assert normalize_rule("! adblock comment") is .None
     assert normalize_rule("tracker.io") == .Some("tracker.io")
 }
 
-test "bookmarks and history persist with MemFs" {
+test "build_suggestions combines bookmarks and history" {
+    let bms = default_bookmarks()
+    let hist: Vec<HistoryEntry> = [HistoryEntry { title: "Blood Docs", url: "https://blood-lang.org/docs", visits: 4 }]
+    let s = build_suggestions("blood", bms, hist, 5)
+    assert s.len() >= 2
+    assert s[0].kind == "bookmark"
+}
+
+test "bookmarks, history, session, and block count persist with MemFs" {
     provide { std.sys.MemFs } {
         let bm = default_bookmarks()
         bm.push(Bookmark { title: "Arch Wiki", url: "https://wiki.archlinux.org", folder: "Docs" })
         save_bookmarks("/data/bookmarks.json", bm)?
-        let loaded = load_bookmarks("/data/bookmarks.json")
-        assert loaded.len() == 5
+        assert load_bookmarks("/data/bookmarks.json").len() == 5
 
-        let hist: Vec<HistoryEntry> = []
-        hist.push(HistoryEntry { title: "Blood", url: "https://blood-lang.org", visits: 3 })
+        let hist: Vec<HistoryEntry> = [HistoryEntry { title: "Blood", url: "https://blood-lang.org", visits: 3 }]
         save_history("/data/history.json", hist)?
-        let loaded_h = load_history("/data/history.json")
-        assert loaded_h.len() == 1 && loaded_h[0].visits == 3
+        assert load_history("/data/history.json").len() == 1
+
+        let tabs: Vec<str> = ["https://blood-lang.org", "https://github.com/anomalyco/blood"]
+        save_session("/data/session.json", tabs)?
+        assert load_session("/data/session.json").len() == 2
+
+        save_blocked_count("/data/blocked.txt", 42)?
+        assert load_blocked_count("/data/blocked.txt") == 42
     }
 }

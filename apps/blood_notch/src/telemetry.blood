@@ -7,6 +7,19 @@ pub struct CpuSample {
 }
 
 @derive(std.Json, Copy, Eq, Show)
+pub struct NetSample {
+    pub rx_bytes: u64,
+    pub tx_bytes: u64,
+    pub ts_s: i64,
+}
+
+@derive(std.Json, Copy, Eq, Show)
+pub struct NetSpeed {
+    pub rx_kbps: u64,
+    pub tx_kbps: u64,
+}
+
+@derive(std.Json, Copy, Eq, Show)
 pub struct MemInfo {
     pub total_kb: u64,
     pub available_kb: u64,
@@ -27,6 +40,7 @@ pub struct MediaInfo {
     pub status: str,
     pub artist: str,
     pub title: str,
+    pub art_url: str,
 }
 
 @derive(std.Json, Eq, Show)
@@ -35,15 +49,34 @@ pub struct NotchNotification {
     pub summary: str,
 }
 
+@derive(std.Json, Copy, Eq, Show)
+pub struct FocusTimer {
+    pub active: bool,
+    pub end_unix_s: i64,
+    pub remaining_s: i64,
+    pub total_s: i64,
+}
+
+@derive(std.Json, Copy, Eq, Show)
+pub struct WorkspaceState {
+    pub current: u64,
+    pub total: u64,
+}
+
 @derive(std.Json, Eq, Show)
 pub struct NotchSnapshot {
     pub clock: str,
     pub date: str,
     pub cpu_percent: u64,
+    pub cpu_temp_c: i64,
     pub mem: MemInfo,
+    pub net: NetSpeed,
     pub battery: BatteryInfo,
     pub media: MediaInfo,
+    pub timer: FocusTimer,
+    pub workspaces: WorkspaceState,
     pub notifications: Vec<NotchNotification>,
+    pub shelf: Vec<str>,
 }
 
 /// Parse the aggregate `cpu ...` line from `/proc/stat`.
@@ -86,6 +119,48 @@ pub fn cpu_percent_between(prev: CpuSample, curr: CpuSample) -> u64 {
     ((dt - di) * 100) / dt
 }
 
+/// Parse `/proc/net/dev` summing RX/TX bytes across non-loopback interfaces.
+pub fn parse_proc_net_dev(content: str, now_s: i64) -> NetSample {
+    let rx: u64 = 0
+    let tx: u64 = 0
+    for line in content.lines() {
+        let t = line.trim()
+        if !t.contains(":") {
+            continue
+        }
+        let colon_split = t.split(":")
+        if colon_split.len() < 2 {
+            continue
+        }
+        let iface = colon_split[0].trim()
+        if iface == "lo" {
+            continue
+        }
+        let rest = blood_core.normalize_spaces(colon_split[1])
+        let cols = rest.split(" ")
+        if cols.len() >= 9 {
+            rx += blood_core.parse_leading_u64(cols[0]) ?? 0
+            tx += blood_core.parse_leading_u64(cols[8]) ?? 0
+        }
+    }
+    NetSample { rx_bytes: rx, tx_bytes: tx, ts_s: now_s }
+}
+
+/// Compute RX/TX KiB/s between two `/proc/net/dev` samples.
+pub fn net_speed_between(prev: NetSample, curr: NetSample) -> NetSpeed {
+    let dt = curr.ts_s - prev.ts_s
+    if dt <= 0 {
+        return NetSpeed { rx_kbps: 0, tx_kbps: 0 }
+    }
+    let d_rx = if curr.rx_bytes > prev.rx_bytes { curr.rx_bytes - prev.rx_bytes } else { 0 }
+    let d_tx = if curr.tx_bytes > prev.tx_bytes { curr.tx_bytes - prev.tx_bytes } else { 0 }
+    let dtu = dt.to_u64()
+    NetSpeed {
+        rx_kbps: (d_rx / 1024) / dtu,
+        tx_kbps: (d_tx / 1024) / dtu,
+    }
+}
+
 /// Parse `/proc/meminfo` for total/available/used KiB and percent used.
 pub fn parse_proc_meminfo(content: str) -> MemInfo {
     let total: u64 = 0
@@ -112,27 +187,79 @@ pub fn parse_proc_meminfo(content: str) -> MemInfo {
     }
 }
 
-/// Parse `playerctl` output formatted as `<status>\t<artist>\t<title>`.
+/// Parse `playerctl` output formatted as `<status>\t<artist>\t<title>\t<artUrl>`.
 pub fn parse_media_line(raw: str) -> MediaInfo {
     let trimmed = raw.trim()
     if trimmed.is_empty() {
-        return MediaInfo { playing: false, status: "Stopped", artist: "", title: "" }
+        return MediaInfo { playing: false, status: "Stopped", artist: "", title: "", art_url: "" }
     }
     let parts = trimmed.split("\t")
-    let status = if parts.len() >= 1 && !parts[0].trim().is_empty() { parts[0].trim() } else { "Stopped" }
-    let artist = if parts.len() >= 2 { parts[1].trim() } else { "" }
-    let title = if parts.len() >= 3 { parts[2].trim() } else { "" }
+    let status = if parts.len() >= 1 && !parts[0].trim().is_empty() { parts[0].trim().clone() } else { "Stopped" }
+    let artist = if parts.len() >= 2 { parts[1].trim().clone() } else { "" }
+    let title = if parts.len() >= 3 { parts[2].trim().clone() } else { "" }
+    let art_url = if parts.len() >= 4 { parts[3].trim().clone() } else { "" }
     let playing = std.text.ascii_lower_str(status) == "playing"
     MediaInfo {
         playing: playing,
-        status: status.clone(),
-        artist: artist.clone(),
-        title: title.clone(),
+        status: status,
+        artist: artist,
+        title: title,
+        art_url: art_url,
+    }
+}
+
+/// Parse `wmctrl -d` output into active workspace index (0-based) and total count.
+pub fn parse_wmctrl_desktops(output: str) -> WorkspaceState {
+    let current: u64 = 0
+    let total: u64 = 0
+    for line in output.lines() {
+        let t = line.trim()
+        if t.is_empty() {
+            continue
+        }
+        let cols = blood_core.normalize_spaces(t).split(" ")
+        if cols.len() >= 2 {
+            if cols[1] == "*" {
+                current = total
+            }
+            total += 1
+        }
+    }
+    if total == 0 {
+        WorkspaceState { current: 0, total: 1 }
+    } else {
+        WorkspaceState { current: current, total: total }
+    }
+}
+
+/// Format countdown seconds as MM:SS.
+pub fn format_mmss(secs: i64) -> str {
+    let s = if secs < 0 { 0 } else { secs }
+    let m = s / 60
+    let r = s % 60
+    let ms = if m < 10 { "0${m}" } else { "${m}" }
+    let rs = if r < 10 { "0${r}" } else { "${r}" }
+    "${ms}:${rs}"
+}
+
+/// Compute remaining seconds for a saved FocusTimer.
+pub fn eval_timer(timer: FocusTimer, now_s: i64) -> FocusTimer {
+    if !timer.active {
+        return FocusTimer { active: false, end_unix_s: 0, remaining_s: 0, total_s: timer.total_s }
+    }
+    let rem = timer.end_unix_s - now_s
+    if rem <= 0 {
+        FocusTimer { active: false, end_unix_s: 0, remaining_s: 0, total_s: timer.total_s }
+    } else {
+        FocusTimer { active: true, end_unix_s: timer.end_unix_s, remaining_s: rem, total_s: timer.total_s }
     }
 }
 
 /// Format compact pill text suitable for the collapsed Dynamic Notch.
 pub fn format_collapsed_pill(snap: NotchSnapshot) -> str {
+    if snap.timer.active && snap.timer.remaining_s > 0 {
+        return "⏱ ${format_mmss(snap.timer.remaining_s)}  ·  ${snap.clock}"
+    }
     if snap.media.playing && !snap.media.title.is_empty() {
         let short_title = if snap.media.title.len() > 18 {
             "${snap.media.title[0..17]}…"
@@ -147,7 +274,6 @@ pub fn format_collapsed_pill(snap: NotchSnapshot) -> str {
     }
 }
 
-/// Load notification queue from JSON file.
 pub fn load_notifications(path: str) -> Vec<NotchNotification> needs { std.sys.Fs } {
     let raw = blood_core.read_text_or(path, "[]")
     try {
@@ -157,14 +283,46 @@ pub fn load_notifications(path: str) -> Vec<NotchNotification> needs { std.sys.F
     }
 }
 
-/// Save notification queue to JSON file.
 pub fn save_notifications(path: str, items: Vec<NotchNotification>) needs { std.sys.Fs } fails { std.sys.IoError } {
     let parent = try { std.path.parent(path)? } catch { NotFound => "." }
     blood_core.ensure_dir(parent)?
     std.sys.write_text(path, std.json.encode(items))?
 }
 
-/// Read battery info from `/sys/class/power_supply/BAT0` or `BAT1`.
+pub fn load_shelf(path: str) -> Vec<str> needs { std.sys.Fs } {
+    let raw = blood_core.read_text_or(path, "[]")
+    try {
+        std.json.decode<Vec<str>>(raw)?
+    } catch {
+        std.json.Bad { .. } => [],
+    }
+}
+
+pub fn save_shelf(path: str, items: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let parent = try { std.path.parent(path)? } catch { NotFound => "." }
+    blood_core.ensure_dir(parent)?
+    std.sys.write_text(path, std.json.encode(items))?
+}
+
+pub fn load_timer(path: str) -> FocusTimer needs { std.sys.Fs } {
+    let idle = FocusTimer { active: false, end_unix_s: 0, remaining_s: 0, total_s: 1500 }
+    let raw = blood_core.read_text_or(path, "")
+    if raw.is_empty() {
+        return idle
+    }
+    try {
+        std.json.decode<FocusTimer>(raw)?
+    } catch {
+        std.json.Bad { .. } => idle,
+    }
+}
+
+pub fn save_timer(path: str, timer: FocusTimer) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let parent = try { std.path.parent(path)? } catch { NotFound => "." }
+    blood_core.ensure_dir(parent)?
+    std.sys.write_text(path, std.json.encode(timer))?
+}
+
 pub fn read_battery() -> BatteryInfo needs { std.sys.Fs } {
     let candidates: Vec<str> = [
         "/sys/class/power_supply/BAT0",
@@ -181,4 +339,22 @@ pub fn read_battery() -> BatteryInfo needs { std.sys.Fs } {
         }
     }
     BatteryInfo { present: false, percent: 100, status: "AC" }
+}
+
+/// Read CPU temperature in °C from thermal_zone0/1 (returns 0 if unavailable).
+pub fn read_cpu_temp_c() -> i64 needs { std.sys.Fs } {
+    let candidates: Vec<str> = [
+        "/sys/class/thermal/thermal_zone0/temp",
+        "/sys/class/thermal/thermal_zone1/temp",
+    ]
+    for p in candidates {
+        let raw = blood_core.read_text_or(p, "")
+        if !raw.is_empty() {
+            let mc = blood_core.parse_leading_u64(raw) ?? 0
+            if mc >= 1000 {
+                return (mc / 1000).to_i64()
+            }
+        }
+    }
+    0
 }

@@ -1,5 +1,13 @@
 namespace blood_windows
 
+fn state_path() -> str needs { std.sys.Env } {
+    std.path.join(blood_core.data_dir(), "windows_state.json")
+}
+
+fn rules_path() -> str needs { std.sys.Env } {
+    std.path.join(blood_core.config_dir(), "window_rules.json")
+}
+
 fn run_cmd_args(program: str, args: Vec<str>) -> str needs { std.sys.Process } {
     try {
         let cmd = std.sys.command(program)
@@ -7,20 +15,25 @@ fn run_cmd_args(program: str, args: Vec<str>) -> str needs { std.sys.Process } {
         let out = std.sys.Process.run(cmd)?
         out.stdout.clone()
     } catch {
-        std.sys.IoError { .. } => "",
-        std.sys.Nonzero { .. } => "",
+        std.sys.IoError { .. } => {
+            let fallback = ""
+            fallback
+        }
+        std.sys.Nonzero { .. } => {
+            let fallback = ""
+            fallback
+        }
     }
 }
 
-fn detect_work_area() -> WorkArea needs { std.sys.Process } {
-    let xr = run_cmd_args("xrandr", ["--current"])
-    let (w, h) = parse_xrandr_primary(xr)
-    default_work_area(w, h)
+fn detect_work_area() -> WorkArea needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let cfg = blood_core.load_config(blood_core.config_path())
+    let (w, h) = parse_xrandr_primary(run_cmd_args("xrandr", ["--current"]))
+    work_area_from_config(w, h, cfg.windows)
 }
 
 fn list_windows_live() -> Vec<WindowInfo> needs { std.sys.Process } {
-    let raw = run_cmd_args("wmctrl", ["-l", "-G", "-x"])
-    parse_wmctrl_list(raw)
+    parse_wmctrl_list(run_cmd_args("wmctrl", ["-l", "-G", "-x"]))
 }
 
 fn apply_rect(win_id: str, r: Rect) needs { std.sys.Process } {
@@ -29,25 +42,44 @@ fn apply_rect(win_id: str, r: Rect) needs { std.sys.Process } {
         let _ = run_cmd_args("wmctrl", ["-r", ":ACTIVE:", "-b", "remove,maximized_vert,maximized_horz"])
         let _ = run_cmd_args("wmctrl", ["-r", ":ACTIVE:", "-e", geom])
     } else {
-        // Clear maximized state so Xfwm4 allows exact move/resize.
         let _ = run_cmd_args("wmctrl", ["-i", "-r", win_id.clone(), "-b", "remove,maximized_vert,maximized_horz"])
         let _ = run_cmd_args("wmctrl", ["-i", "-r", win_id.clone(), "-e", geom])
     }
 }
 
+fn tile_current(layout: str, ratio: i64) -> Vec<Rect> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let wa = detect_work_area()
+    let rules = load_rules(rules_path())
+    let tileable: Vec<WindowInfo> = []
+    for w in list_windows_live() {
+        if !should_float(w.wm_class, rules) {
+            tileable.push(w.clone())
+        }
+    }
+    let rects = tile_rects_with_ratio(wa, tileable.len(), layout, ratio)
+    let i: u64 = 0
+    while i < tileable.len() && i < rects.len() {
+        apply_rect(tileable[i].id, rects[i])
+        i += 1
+    }
+    rects
+}
+
 fn print_usage() needs { std.sys.Stdio } fails { std.sys.IoError } {
     let msg = """
-blood_windows — Xfwm4 window tiler & switcher engine for Linux Mint Xfce
+blood_windows — Xfwm4 window tiler, rules & switcher engine for Linux Mint Xfce
 
 Usage:
-  blood_windows list                         List open user windows (JSON)
-  blood_windows zones                        List snap zone names (JSON)
-  blood_windows rect <zone> [WxH]            Compute exact rect for zone (JSON)
-  blood_windows snap <zone> [window-id]      Snap active (or given) window via wmctrl
-  blood_windows tile [master-stack|grid|cols] Tile all open windows on current workspace
-  blood_windows focus <window-id>            Focus window via wmctrl
-  blood_windows next                         Focus next window
-  blood_windows prev                         Focus previous window
+  blood_windows list                          List open user windows (JSON)
+  blood_windows zones                         List snap zone names (JSON)
+  blood_windows rules                         List floating/workspace rules (JSON)
+  blood_windows rect <zone> [WxH]             Compute exact rect for zone (JSON)
+  blood_windows snap <zone> [window-id]       Snap active (or given) window via wmctrl
+  blood_windows tile [master-stack|grid|cols] Tile non-floating windows with live ratio
+  blood_windows ratio-inc | ratio-dec         Adjust master pane ratio by ±5% and retile
+  blood_windows ratio-set <25..80>            Set master pane ratio and retile
+  blood_windows focus <window-id>             Focus window via wmctrl
+  blood_windows next | prev                   Cycle open windows
 """
     std.sys.Stdio.write_out(msg)?
 }
@@ -62,44 +94,39 @@ pub fn main() -> u8 {
                 std.sys.Stdio.eprintln("blood_windows: I/O error")
                 1u8
             }
-            std.Malformed { .. } => {
-                std.sys.Stdio.eprintln("blood_windows: invalid input")
-                1u8
-            }
         }
     }
 }
 
-fn run_cli() needs { std.sys.Env, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+fn run_cli() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
     let args = std.os.args()
     if args.len() == 0 {
         print_usage()?
         return
     }
     let cmd = args[0]
+    let cfg = blood_core.load_config(blood_core.config_path())
+    let st = load_state(state_path(), cfg.windows.master_ratio, cfg.windows.default_layout)
 
     if cmd == "zones" {
         std.sys.Stdio.write_out("${std.json.encode(snap_zones())}\n")?
         return
     }
-
-    if cmd == "list" {
-        let wins = list_windows_live()
-        std.sys.Stdio.write_out("${std.json.encode(wins)}\n")?
+    if cmd == "rules" {
+        std.sys.Stdio.write_out("${std.json.encode(load_rules(rules_path()))}\n")?
         return
     }
-
-    if cmd == "rect" {
-        if args.len() < 2 {
-            print_usage()?
-            return
-        }
+    if cmd == "list" {
+        std.sys.Stdio.write_out("${std.json.encode(list_windows_live())}\n")?
+        return
+    }
+    if cmd == "rect" && args.len() >= 2 {
         let wa = if args.len() >= 3 && args[2].contains("x") {
             let parts = args[2].split("x")
             let w_opt = blood_core.parse_leading_u64(parts[0])
             let h_opt: Option<u64> = if parts.len() > 1 { blood_core.parse_leading_u64(parts[1]) } else { Option.None }
             if w_opt is .Some(w) && h_opt is .Some(h) {
-                default_work_area(w.to_i64(), h.to_i64())
+                work_area_from_config(w.to_i64(), h.to_i64(), cfg.windows)
             } else {
                 detect_work_area()
             }
@@ -113,12 +140,7 @@ fn run_cli() needs { std.sys.Env, std.sys.Process, std.sys.Stdio } fails { std.s
         }
         return
     }
-
-    if cmd == "snap" {
-        if args.len() < 2 {
-            print_usage()?
-            return
-        }
+    if cmd == "snap" && args.len() >= 2 {
         let wa = detect_work_area()
         if snap_rect(wa, args[1]) is .Some(r) {
             let target = if args.len() >= 3 { args[2] } else { ":ACTIVE:" }
@@ -129,33 +151,33 @@ fn run_cli() needs { std.sys.Env, std.sys.Process, std.sys.Stdio } fails { std.s
         }
         return
     }
-
     if cmd == "tile" {
-        let layout = if args.len() >= 2 { args[1] } else { "master-stack" }
-        let wa = detect_work_area()
-        let wins = list_windows_live()
-        let rects = tile_rects(wa, wins.len(), layout)
-        let i: u64 = 0
-        while i < wins.len() && i < rects.len() {
-            apply_rect(wins[i].id, rects[i])
-            i += 1
-        }
-        std.sys.Stdio.write_out("${std.json.encode(rects)}\n")?
+        let layout = if args.len() >= 2 { args[1].clone() } else { st.layout.clone() }
+        save_state(state_path(), WindowState { master_ratio: st.master_ratio, layout: layout.clone() })?
+        std.sys.Stdio.write_out("${std.json.encode(tile_current(layout, st.master_ratio))}\n")?
         return
     }
-
-    if cmd == "focus" {
-        if args.len() >= 2 {
-            let _ = run_cmd_args("wmctrl", ["-i", "-a", args[1].clone()])
+    if cmd == "ratio-inc" || cmd == "ratio-dec" || cmd == "ratio-set" {
+        let next_ratio = if cmd == "ratio-inc" {
+            clamp_ratio(st.master_ratio + 5)
+        } else if cmd == "ratio-dec" {
+            clamp_ratio(st.master_ratio - 5)
+        } else if args.len() >= 2 {
+            clamp_ratio((blood_core.parse_leading_u64(args[1]) ?? 55).to_i64())
+        } else {
+            st.master_ratio
         }
+        save_state(state_path(), WindowState { master_ratio: next_ratio, layout: st.layout.clone() })?
+        std.sys.Stdio.write_out("${std.json.encode(tile_current(st.layout, next_ratio))}\n")?
         return
     }
-
+    if cmd == "focus" && args.len() >= 2 {
+        let _ = run_cmd_args("wmctrl", ["-i", "-a", args[1].clone()])
+        return
+    }
     if cmd == "next" || cmd == "prev" {
         let wins = list_windows_live()
-        if wins.len() == 0 {
-            return
-        }
+        if wins.len() == 0 { return }
         let active_raw = run_cmd_args("xdotool", ["getactivewindow"]).trim().clone()
         let idx: u64 = 0
         let found = false
@@ -168,17 +190,10 @@ fn run_cli() needs { std.sys.Env, std.sys.Process, std.sys.Stdio } fails { std.s
             }
             i += 1
         }
-        let next_idx: u64 = if !found {
-            0
-        } else if cmd == "next" {
-            (idx + 1) % wins.len()
-        } else {
-            if idx == 0 { wins.len() - 1 } else { idx - 1 }
-        }
+        let next_idx: u64 = if !found { 0 } else if cmd == "next" { (idx + 1) % wins.len() } else if idx == 0 { wins.len() - 1 } else { idx - 1 }
         let _ = run_cmd_args("wmctrl", ["-i", "-a", wins[next_idx].id.clone()])
         std.sys.Stdio.write_out("${std.json.encode(wins[next_idx])}\n")?
         return
     }
-
     print_usage()?
 }

@@ -4,6 +4,18 @@ fn clip_path() -> str needs { std.sys.Env } {
     std.path.join(blood_core.data_dir(), "clipboard.json")
 }
 
+fn frecency_path() -> str needs { std.sys.Env } {
+    std.path.join(blood_core.data_dir(), "frecency.json")
+}
+
+fn snippets_path() -> str needs { std.sys.Env } {
+    std.path.join(blood_core.config_dir(), "snippets.json")
+}
+
+fn extensions_dir() -> str needs { std.sys.Env } {
+    std.path.join(blood_core.config_dir(), "extensions")
+}
+
 fn collect_all_apps() -> Vec<SearchItem> needs { std.sys.Env, std.sys.Fs } {
     let items: Vec<SearchItem> = []
     let home = std.sys.Env.var("HOME") ?? "/tmp"
@@ -14,8 +26,7 @@ fn collect_all_apps() -> Vec<SearchItem> needs { std.sys.Env, std.sys.Fs } {
     ]
     let seen = Set.new<str>()
     for dir in dirs {
-        let found = scan_desktop_dir(dir)
-        for item in found {
+        for item in scan_desktop_dir(dir) {
             if !seen.contains(item.title) {
                 seen.insert(item.title.clone())
                 items.push(item.clone())
@@ -28,15 +39,106 @@ fn collect_all_apps() -> Vec<SearchItem> needs { std.sys.Env, std.sys.Fs } {
 fn collect_files() -> Vec<SearchItem> needs { std.sys.Env, std.sys.Fs } {
     let home = std.sys.Env.var("HOME") ?? "/tmp"
     let out: Vec<SearchItem> = []
-    let folders: Vec<str> = [
+    for folder in [
         std.path.join(home, "Desktop"),
         std.path.join(home, "Documents"),
         std.path.join(home, "Downloads"),
-    ]
-    for folder in folders {
+    ] {
         scan_folder_shallow(folder, mut out, 40)
     }
     out
+}
+
+fn run_query_json(q: str) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    let cfg = blood_core.load_config(blood_core.config_path())
+    let limit = if cfg.search.max_results > 0 { cfg.search.max_results } else { 12 }
+    let now_s = blood_core.now_unix_s()
+    let freq = load_frecency(frecency_path())
+
+    if q.starts_with("emoji:") || q.starts_with("e:") {
+        let subq = if q.starts_with("emoji:") { q[6..q.len()].clone() } else { q[2..q.len()].clone() }
+        return std.json.encode(rank_items(builtin_emojis(), subq, limit))
+    }
+
+    if q.starts_with(";") {
+        let snips: Vec<SearchItem> = []
+        for s in load_snippets(snippets_path()) {
+            snips.push(SearchItem {
+                kind: "snip",
+                title: "${s.trigger}  —  ${s.label}",
+                subtitle: s.text.clone(),
+                action: "copy:${s.text}",
+                icon: "insert-text",
+                score: 1000,
+            })
+        }
+        return std.json.encode(rank_items(snips, q, limit))
+    }
+
+    if q.starts_with("clip:") || q.starts_with("cb:") {
+        let subq = if q.starts_with("clip:") { q[5..q.len()].clone() } else { q[3..q.len()].clone() }
+        let clip_items: Vec<SearchItem> = []
+        for entry in load_clipboard(clip_path()) {
+            clip_items.push(SearchItem {
+                kind: "clip",
+                title: blood_core.normalize_spaces(entry.text),
+                subtitle: "Clipboard (${entry.app})",
+                action: "copy:${entry.text}",
+                icon: "edit-paste",
+                score: 1000,
+            })
+        }
+        return std.json.encode(rank_items(clip_items, subq, limit))
+    }
+
+    let pool: Vec<SearchItem> = []
+    let calc = eval_query(q)
+    if calc.ok {
+        pool.push(SearchItem {
+            kind: "calc",
+            title: calc.value.clone(),
+            subtitle: "${calc.expr}  (Enter to copy)",
+            action: "copy:${calc.value}",
+            icon: "accessories-calculator",
+            score: 50000,
+        })
+    }
+
+    for c in builtin_commands() {
+        let boost = frecency_bonus(freq, c.action, now_s)
+        pool.push(SearchItem {
+            kind: c.kind.clone(),
+            title: c.title.clone(),
+            subtitle: c.subtitle.clone(),
+            action: c.action.clone(),
+            icon: c.icon.clone(),
+            score: 400 + boost,
+        })
+    }
+
+    for a in collect_all_apps() {
+        let boost = frecency_bonus(freq, a.action, now_s)
+        pool.push(SearchItem {
+            kind: a.kind.clone(),
+            title: a.title.clone(),
+            subtitle: a.subtitle.clone(),
+            action: a.action.clone(),
+            icon: a.icon.clone(),
+            score: boost,
+        })
+    }
+
+    for ext in scan_extensions_dir(extensions_dir()) {
+        pool.push(ext.clone())
+    }
+
+    if q.trim().len() >= 2 {
+        for f in collect_files() {
+            pool.push(f.clone())
+        }
+    }
+
+    std.json.encode(rank_items(pool, q, limit))
 }
 
 fn print_usage() needs { std.sys.Stdio } fails { std.sys.IoError } {
@@ -44,11 +146,15 @@ fn print_usage() needs { std.sys.Stdio } fails { std.sys.IoError } {
 blood_search — Spotlight-style launcher engine for Linux Mint Xfce
 
 Usage:
-  blood_search query <text> [--limit N]   Unified JSON results (calc, apps, cmd, clip, files)
-  blood_search calc <expr>                Evaluate math, percentages, or unit conversions
+  blood_search query <text>               Unified JSON results (calc, tz, base, apps, cmd, ext, files)
+  blood_search serve                      Persistent warm line-protocol query server (stdin/stdout)
+  blood_search calc <expr>                Evaluate math, percentages, units, timezones, hex/bin/dec
   blood_search apps                       List discovered .desktop applications (JSON)
   blood_search commands                   List built-in Xfce commands (JSON)
+  blood_search emojis                     List built-in emoji items (JSON)
+  blood_search snippets                   List saved snippets (JSON)
   blood_search files [query]              List/search home folder files (JSON)
+  blood_search record-use <action-key>    Increment frecency counter for an item
   blood_search clip-add <text> [app]      Add entry to clipboard history
   blood_search clip-list [query]          List/search clipboard history (JSON)
   blood_search clip-clear                 Clear clipboard history
@@ -58,7 +164,7 @@ Usage:
 
 pub fn main() -> u8 {
     provide { std.sys.Host } {
-        let res = try {
+        try {
             run_cli()?
             0u8
         } catch {
@@ -66,16 +172,11 @@ pub fn main() -> u8 {
                 std.sys.Stdio.eprintln("blood_search: I/O error")
                 1u8
             }
-            std.Malformed { .. } => {
-                std.sys.Stdio.eprintln("blood_search: invalid input")
-                1u8
-            }
         }
-        res
     }
 }
 
-fn run_cli() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+fn run_cli() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let args = std.os.args()
     if args.len() == 0 {
         print_usage()?
@@ -85,43 +186,60 @@ fn run_cli() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.Io
 
     if cmd == "calc" {
         let expr = if args.len() > 1 { args[1] } else { "" }
-        let res = eval_query(expr)
-        std.sys.Stdio.write_out("${std.json.encode(res)}\n")?
+        std.sys.Stdio.write_out("${std.json.encode(eval_query(expr))}\n")?
         return
     }
-
     if cmd == "commands" {
-        let cmds = builtin_commands()
-        std.sys.Stdio.write_out("${std.json.encode(cmds)}\n")?
+        std.sys.Stdio.write_out("${std.json.encode(builtin_commands())}\n")?
         return
     }
-
+    if cmd == "emojis" {
+        std.sys.Stdio.write_out("${std.json.encode(builtin_emojis())}\n")?
+        return
+    }
+    if cmd == "snippets" {
+        std.sys.Stdio.write_out("${std.json.encode(load_snippets(snippets_path()))}\n")?
+        return
+    }
     if cmd == "apps" {
-        let apps = collect_all_apps()
-        std.sys.Stdio.write_out("${std.json.encode(apps)}\n")?
+        std.sys.Stdio.write_out("${std.json.encode(collect_all_apps())}\n")?
         return
     }
-
     if cmd == "files" {
         let q = if args.len() > 1 { args[1] } else { "" }
-        let ranked = rank_items(collect_files(), q, 25)
-        std.sys.Stdio.write_out("${std.json.encode(ranked)}\n")?
+        std.sys.Stdio.write_out("${std.json.encode(rank_items(collect_files(), q, 25))}\n")?
         return
     }
-
+    if cmd == "record-use" && args.len() >= 2 {
+        let key = args[1].trim().clone()
+        let p = frecency_path()
+        let existing = load_frecency(p)
+        let now_s = blood_core.now_unix_s()
+        let next: Vec<FrecencyEntry> = []
+        let found = false
+        for e in existing {
+            if e.key == key {
+                next.push(FrecencyEntry { key: key.clone(), count: e.count + 1, last_used_s: now_s })
+                found = true
+            } else if next.len() < 200 {
+                next.push(e.clone())
+            }
+        }
+        if !found {
+            next.push(FrecencyEntry { key: key, count: 1, last_used_s: now_s })
+        }
+        save_frecency(p, next)?
+        std.sys.Stdio.write_out("{\"ok\":true}\n")?
+        return
+    }
     if cmd == "clip-add" {
-        if args.len() < 2 {
-            return
-        }
-        let text = args[1].trim()
+        if args.len() < 2 { return }
+        let text = args[1].trim().clone()
         let app = if args.len() > 2 { args[2] } else { "unknown" }
-        if text.is_empty() || is_sensitive_source(app) {
-            return
-        }
+        if text.is_empty() || is_sensitive_source(app) { return }
         let p = clip_path()
         let existing = load_clipboard(p)
-        let next: Vec<ClipEntry> = []
-        next.push(ClipEntry { text: text.clone(), app: app.clone(), timestamp: "now" })
+        let next: Vec<ClipEntry> = [ClipEntry { text: text.clone(), app: app.clone(), timestamp: "now" }]
         for entry in existing {
             if entry.text != text && next.len() < 50 {
                 next.push(entry.clone())
@@ -130,12 +248,10 @@ fn run_cli() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.Io
         save_clipboard(p, next)?
         return
     }
-
     if cmd == "clip-list" {
         let q = if args.len() > 1 { args[1] } else { "" }
-        let entries = load_clipboard(clip_path())
         let items: Vec<SearchItem> = []
-        for entry in entries {
+        for entry in load_clipboard(clip_path()) {
             items.push(SearchItem {
                 kind: "clip",
                 title: blood_core.normalize_spaces(entry.text),
@@ -145,84 +261,34 @@ fn run_cli() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.Io
                 score: 0,
             })
         }
-        let ranked = rank_items(items, q, 25)
-        std.sys.Stdio.write_out("${std.json.encode(ranked)}\n")?
+        std.sys.Stdio.write_out("${std.json.encode(rank_items(items, q, 25))}\n")?
         return
     }
-
     if cmd == "clip-clear" {
         let empty: Vec<ClipEntry> = []
         save_clipboard(clip_path(), empty)?
         std.sys.Stdio.write_out("{\"ok\":true}\n")?
         return
     }
-
     if cmd == "query" {
         let q = if args.len() > 1 { args[1] } else { "" }
-        let pool: Vec<SearchItem> = []
-
-        // 1. Live calculator / unit conversion result.
-        let calc = eval_query(q)
-        if calc.ok {
-            pool.push(SearchItem {
-                kind: "calc",
-                title: calc.value.clone(),
-                subtitle: "${calc.expr}  (Enter to copy)",
-                action: "copy:${calc.value}",
-                icon: "accessories-calculator",
-                score: 50000,
-            })
-        }
-
-        // 2. Built-in commands.
-        for c in builtin_commands() {
-            pool.push(SearchItem {
-                kind: c.kind.clone(),
-                title: c.title.clone(),
-                subtitle: c.subtitle.clone(),
-                action: c.action.clone(),
-                icon: c.icon.clone(),
-                score: 400,
-            })
-        }
-
-        // 3. Installed desktop applications.
-        for a in collect_all_apps() {
-            pool.push(a.clone())
-        }
-
-        // 4. Clipboard history (only when query starts with "clip:" or non-empty).
-        let clip_mode = q.starts_with("clip:") || q.starts_with("cb:")
-        if clip_mode {
-            let subq = if q.starts_with("clip:") { q[5..q.len()] } else { q[3..q.len()] }
-            let entries = load_clipboard(clip_path())
-            let clip_items: Vec<SearchItem> = []
-            for entry in entries {
-                clip_items.push(SearchItem {
-                    kind: "clip",
-                    title: blood_core.normalize_spaces(entry.text),
-                    subtitle: "Clipboard (${entry.app})",
-                    action: "copy:${entry.text}",
-                    icon: "edit-paste",
-                    score: 1000,
-                })
-            }
-            let ranked_clip = rank_items(clip_items, subq, 12)
-            std.sys.Stdio.write_out("${std.json.encode(ranked_clip)}\n")?
-            return
-        }
-
-        // 5. Home folder files when query has at least 2 chars.
-        if q.trim().len() >= 2 {
-            for f in collect_files() {
-                pool.push(f.clone())
-            }
-        }
-
-        let ranked = rank_items(pool, q, 12)
-        std.sys.Stdio.write_out("${std.json.encode(ranked)}\n")?
+        std.sys.Stdio.write_out("${run_query_json(q)}\n")?
         return
     }
-
+    if cmd == "serve" {
+        let buf = std.bytes.Bytes.with_capacity(4096)
+        loop {
+            buf.clear()
+            let n = std.sys.Stdio.read_in(mut buf)?
+            if n == 0 { break }
+            let raw = buf.to_str() ?? ""
+            for line in raw.lines() {
+                let q = line.trim().clone()
+                if q == "__quit__" { return }
+                std.sys.Stdio.write_out("${run_query_json(q)}\n")?
+            }
+        }
+        return
+    }
     print_usage()?
 }

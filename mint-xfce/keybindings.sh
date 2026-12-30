@@ -29,5 +29,8 @@ set_bind "<Super>Down"             "${BIN_DIR}/blood_windows snap center"
 set_bind "<Super><Shift>t"         "${BIN_DIR}/blood_windows tile master-stack"
 set_bind "<Super><Shift>g"         "${BIN_DIR}/blood_windows tile grid"
 set_bind "<Super><Shift>c"         "${BIN_DIR}/blood_windows tile columns"
+set_bind "<Super>bracketleft"      "${BIN_DIR}/blood_windows ratio-dec"
+set_bind "<Super>bracketright"     "${BIN_DIR}/blood_windows ratio-inc"
+set_bind "<Super>v"                "${BIN_DIR}/blood-voice toggle"
 
 echo "Keyboard shortcuts updated. Tip: set Xfwm4 panel to bottom or enable compositing (Settings -> Window Manager Tweaks -> Compositor) for smooth rounded glass transparency."

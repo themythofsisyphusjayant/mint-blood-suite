@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install system tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang curl python3
+
+      - name: Install Blood 0.0.28 toolchain
+        run: |
+          curl -fsSL https://blood-lang.org/install.sh | sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Check, test, and lint Blood workspace
+        run: |
+          blood --version
+          blood check
+          blood test
+          blood lint
+
+      - name: Build native Blood binaries
+        run: |
+          mkdir -p build
+          blood build blood_search.main  -o build/blood_search
+          blood build blood_windows.main -o build/blood_windows
+          blood build blood_browser.main -o build/blood_browser
+          blood build blood_notch.main   -o build/blood_notch
+          ls -lh build/
+
+      - name: Run verify.sh (scripts, .desktop, Python, smoke tests)
+        run: |
+          chmod +x mint-xfce/*.sh ui/*.py
+          ./mint-xfce/verify.sh
+
+      - name: Package release tarball artifact
+        run: |
+          mkdir -p dist
+          tar -czf dist/mint-blood-suite-linux-x86_64.tar.gz \
+            build/ ui/ mint-xfce/ config/ README.md SETUP_GUIDE.md SECURITY_NOTE.md
+
+      - name: Upload built artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mint-blood-suite-linux-x86_64
+          path: dist/mint-blood-suite-linux-x86_64.tar.gz

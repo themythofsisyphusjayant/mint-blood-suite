@@ -8,6 +8,14 @@ fn history_path() -> str needs { std.sys.Env } {
     std.path.join(blood_core.data_dir(), "history.json")
 }
 
+fn session_path() -> str needs { std.sys.Env } {
+    std.path.join(blood_core.data_dir(), "session.json")
+}
+
+fn blocked_count_path() -> str needs { std.sys.Env } {
+    std.path.join(blood_core.data_dir(), "blocked_count.txt")
+}
+
 fn blocklist_path() -> str needs { std.sys.Env } {
     std.path.join(blood_core.config_dir(), "blocklist.txt")
 }
@@ -18,15 +26,20 @@ blood_browser — Minimal browser engine & adblock core for Linux Mint Xfce
 
 Usage:
   blood_browser resolve <input>                 Resolve URL, bang (!gh/!yt/!wiki/!mint/!blood), or search
+  blood_browser suggest <query>                 Autocomplete from bookmarks + history (JSON)
   blood_browser check-url <url>                 Check if URL matches ad/tracker blocklist (JSON)
   blood_browser rules                           List active blocklist rules (JSON)
+  blood_browser update-blocklist [url]          Fetch StevenBlack/EasyList hosts into blocklist.txt
+  blood_browser block-count-inc                 Increment blocked-tracker counter
   blood_browser bookmarks                       List bookmarks (JSON)
   blood_browser bookmark-add <url> [title]      Add or update bookmark
   blood_browser bookmark-rm <url>               Remove bookmark by URL
   blood_browser history [query]                 Search browsing history (JSON)
   blood_browser history-add <url> [title]       Record visit in history
   blood_browser history-clear                   Clear browsing history
-  blood_browser stats                           Show bookmark/history/rule counts (JSON)
+  blood_browser session-save <url1> [url2...]   Save open tab URLs
+  blood_browser session-load                    Load saved tab URLs (JSON)
+  blood_browser stats                           Show bookmark/history/rule/blocked counts (JSON)
 """
     std.sys.Stdio.write_out(msg)?
 }
@@ -41,15 +54,11 @@ pub fn main() -> u8 {
                 std.sys.Stdio.eprintln("blood_browser: I/O error")
                 1u8
             }
-            std.Malformed { .. } => {
-                std.sys.Stdio.eprintln("blood_browser: invalid input")
-                1u8
-            }
         }
     }
 }
 
-fn run_cli() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+fn run_cli() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
     let args = std.os.args()
     if args.len() == 0 {
         print_usage()?
@@ -62,65 +71,91 @@ fn run_cli() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.Io
         std.sys.Stdio.write_out("${std.json.encode(resolve_omnibar(input))}\n")?
         return
     }
-
-    if cmd == "check-url" {
-        let url = if args.len() >= 2 { args[1] } else { "" }
-        let rules = load_block_rules(blocklist_path())
-        let verdict = check_url_blocked(url, rules)
-        std.sys.Stdio.write_out("${std.json.encode(verdict)}\n")?
-        return
-    }
-
-    if cmd == "rules" {
-        let rules = load_block_rules(blocklist_path())
-        std.sys.Stdio.write_out("${std.json.encode(rules)}\n")?
-        return
-    }
-
-    if cmd == "bookmarks" {
-        let items = load_bookmarks(bookmarks_path())
+    if cmd == "suggest" {
+        let q = if args.len() >= 2 { args[1] } else { "" }
+        let items = build_suggestions(q, load_bookmarks(bookmarks_path()), load_history(history_path()), 10)
         std.sys.Stdio.write_out("${std.json.encode(items)}\n")?
         return
     }
-
-    if cmd == "bookmark-add" {
-        if args.len() < 2 {
-            return
+    if cmd == "check-url" {
+        let url = if args.len() >= 2 { args[1] } else { "" }
+        let verdict = check_url_blocked(url, load_block_rules(blocklist_path()))
+        if verdict.blocked {
+            let p = blocked_count_path()
+            save_blocked_count(p, load_blocked_count(p) + 1)?
         }
-        let url = args[1].trim()
-        let title = if args.len() >= 3 { args[2].trim() } else { extract_host(url) }
-        let p = bookmarks_path()
-        let items = load_bookmarks(p)
-        let next: Vec<Bookmark> = []
-        for item in items {
-            if item.url != url {
-                next.push(item.clone())
+        std.sys.Stdio.write_out("${std.json.encode(verdict)}\n")?
+        return
+    }
+    if cmd == "block-count-inc" {
+        let p = blocked_count_path()
+        let next = load_blocked_count(p) + 1
+        save_blocked_count(p, next)?
+        std.sys.Stdio.write_out("${next}\n")?
+        return
+    }
+    if cmd == "rules" {
+        std.sys.Stdio.write_out("${std.json.encode(load_block_rules(blocklist_path()))}\n")?
+        return
+    }
+    if cmd == "update-blocklist" {
+        let url = if args.len() >= 2 { args[1].clone() } else { "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts" }
+        let dst = blocklist_path()
+        let parent = try { std.path.parent(dst)? } catch { NotFound => "." }
+        blood_core.ensure_dir(parent)?
+        let fetch = std.sys.command("curl")
+        fetch.args = ["-fsSL", url]
+        let fetched = try {
+            std.sys.Process.run(fetch)?.stdout.clone()
+        } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("blood_browser: curl unavailable")
+                return
+            }
+            std.sys.Nonzero { .. } => {
+                std.sys.Stdio.eprintln("blood_browser: blocklist download failed")
+                return
             }
         }
-        next.push(Bookmark { title: title.clone(), url: url.clone(), folder: "Saved" })
+        let cleaned: Vec<str> = []
+        for line in fetched.lines() {
+            if normalize_rule(line) is .Some(r) {
+                cleaned.push(r)
+                if cleaned.len() >= 2500 { break }
+            }
+        }
+        std.sys.write_text(dst, std.text.join(cleaned, "\n"))?
+        std.sys.Stdio.write_out("{\"updated\":true,\"rules\":${cleaned.len()}}\n")?
+        return
+    }
+    if cmd == "bookmarks" {
+        std.sys.Stdio.write_out("${std.json.encode(load_bookmarks(bookmarks_path()))}\n")?
+        return
+    }
+    if cmd == "bookmark-add" && args.len() >= 2 {
+        let url = args[1].trim()
+        let title = if args.len() >= 3 { args[2].trim().clone() } else { extract_host(url) }
+        let p = bookmarks_path()
+        let next: Vec<Bookmark> = []
+        for item in load_bookmarks(p) {
+            if item.url != url { next.push(item.clone()) }
+        }
+        next.push(Bookmark { title: title, url: url.clone(), folder: "Saved" })
         save_bookmarks(p, next)?
         std.sys.Stdio.write_out("{\"ok\":true}\n")?
         return
     }
-
-    if cmd == "bookmark-rm" {
-        if args.len() < 2 {
-            return
-        }
+    if cmd == "bookmark-rm" && args.len() >= 2 {
         let url = args[1].trim()
         let p = bookmarks_path()
-        let items = load_bookmarks(p)
         let next: Vec<Bookmark> = []
-        for item in items {
-            if item.url != url {
-                next.push(item.clone())
-            }
+        for item in load_bookmarks(p) {
+            if item.url != url { next.push(item.clone()) }
         }
         save_bookmarks(p, next)?
         std.sys.Stdio.write_out("{\"ok\":true}\n")?
         return
     }
-
     if cmd == "history" {
         let q = if args.len() >= 2 { args[1].trim() } else { "" }
         let items = load_history(history_path())
@@ -137,48 +172,53 @@ fn run_cli() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.Io
         std.sys.Stdio.write_out("${std.json.encode(filtered)}\n")?
         return
     }
-
-    if cmd == "history-add" {
-        if args.len() < 2 {
-            return
-        }
+    if cmd == "history-add" && args.len() >= 2 {
         let url = args[1].trim()
-        let title = if args.len() >= 3 && !args[2].trim().is_empty() { args[2].trim() } else { extract_host(url) }
+        let title = if args.len() >= 3 && !args[2].trim().is_empty() { args[2].trim().clone() } else { extract_host(url) }
         let p = history_path()
         let items = load_history(p)
-        let next: Vec<HistoryEntry> = []
         let visits: u64 = 1
         for item in items {
-            if item.url == url {
-                visits = item.visits + 1
-            }
+            if item.url == url { visits = item.visits + 1 }
         }
-        next.push(HistoryEntry { title: title.clone(), url: url.clone(), visits: visits })
+        let next: Vec<HistoryEntry> = [HistoryEntry { title: title, url: url.clone(), visits: visits }]
         for item in items {
-            if item.url != url && next.len() < 200 {
-                next.push(item.clone())
-            }
+            if item.url != url && next.len() < 200 { next.push(item.clone()) }
         }
         save_history(p, next)?
         return
     }
-
     if cmd == "history-clear" {
         let empty: Vec<HistoryEntry> = []
         save_history(history_path(), empty)?
         std.sys.Stdio.write_out("{\"ok\":true}\n")?
         return
     }
-
+    if cmd == "session-save" {
+        let urls: Vec<str> = []
+        let i: u64 = 1
+        while i < args.len() && urls.len() < 30 {
+            let u = args[i].trim().clone()
+            if u.starts_with("http") { urls.push(u) }
+            i += 1
+        }
+        save_session(session_path(), urls)?
+        std.sys.Stdio.write_out("{\"ok\":true,\"tabs\":${urls.len()}}\n")?
+        return
+    }
+    if cmd == "session-load" {
+        std.sys.Stdio.write_out("${std.json.encode(load_session(session_path()))}\n")?
+        return
+    }
     if cmd == "stats" {
         let st = BrowserStats {
             bookmarks: load_bookmarks(bookmarks_path()).len(),
             history: load_history(history_path()).len(),
             block_rules: load_block_rules(blocklist_path()).len(),
+            blocked_total: load_blocked_count(blocked_count_path()),
         }
         std.sys.Stdio.write_out("${std.json.encode(st)}\n")?
         return
     }
-
     print_usage()?
 }

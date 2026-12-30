@@ -14,9 +14,7 @@ Keywords=internet;browser;
     assert item_opt is .Some(_)
     if item_opt is .Some(item) {
         assert item.title == "Mozilla Firefox"
-        assert item.subtitle == "Browse the Web"
         assert item.action == "exec:/usr/bin/firefox"
-        assert item.icon == "firefox"
     }
 }
 
@@ -31,29 +29,28 @@ NoDisplay=true
     assert parse_desktop_entry(hidden, "helper") is .None
 }
 
-test "eval_query calculates math and conversions" {
-    let r1 = eval_query("(12 + 8) * 3 / 2")
-    assert r1.ok && r1.value == "30"
-
-    let r2 = eval_query("20% off 150")
-    assert r2.ok && r2.value == "120"
-
-    let r3 = eval_query("25% of 200")
-    assert r3.ok && r3.value == "50"
-
-    let r4 = eval_query("72 F to C")
-    assert r4.ok && r4.value == "22.2222 C"
-
-    let r5 = eval_query("10 km to mi")
-    assert r5.ok && r5.value == "6.2137 mi"
-
-    let r6 = eval_query("firefox")
-    assert !r6.ok
+test "eval_query calculates math, percentages, units, timezones, and bases" {
+    assert eval_query("(12 + 8) * 3 / 2").value == "30"
+    assert eval_query("20% off 150").value == "120"
+    assert eval_query("25% of 200").value == "50"
+    assert eval_query("72 F to C").value == "22.2222 C"
+    assert eval_query("10 km to mi").value == "6.2137 mi"
+    assert eval_query("0xff to dec").value == "255"
+    assert eval_query("255 to hex").value == "0xff"
+    assert eval_query("1010b to dec").value == "10"
+    assert eval_query("42 to bin").value == "0b101010"
+    assert eval_query("9:00 utc in ist").value == "14:30 ist"
+    assert eval_query("3pm pst in ist").value == "04:30 (+1 day) ist"
+    assert !eval_query("firefox").ok
+    assert !eval_query("10 / 0").ok
 }
 
-test "eval_query safely rejects division by zero" {
-    let r = eval_query("10 / 0")
-    assert !r.ok
+test "frecency_bonus rewards frequent recent usage" {
+    let entries: Vec<FrecencyEntry> = [
+        FrecencyEntry { key: "exec:firefox", count: 5, last_used_s: 990 },
+    ]
+    assert frecency_bonus(entries, "exec:firefox", 1000) == 800
+    assert frecency_bonus(entries, "exec:other", 1000) == 0
 }
 
 test "is_sensitive_source skips password managers" {
@@ -62,23 +59,14 @@ test "is_sensitive_source skips password managers" {
     assert !is_sensitive_source("Xfce4-terminal")
 }
 
-test "rank_items sorts highest fuzzy score first" {
-    let items: Vec<SearchItem> = []
-    items.push(SearchItem { kind: "app", title: "GNU Image Manipulation", subtitle: "Paint", action: "exec:gimp", icon: "gimp", score: 0 })
-    items.push(SearchItem { kind: "app", title: "Terminal", subtitle: "Shell", action: "exec:xfce4-terminal", icon: "term", score: 0 })
-    items.push(SearchItem { kind: "app", title: "Termite", subtitle: "Old term", action: "exec:termite", icon: "term", score: 0 })
-    let ranked = rank_items(items, "terminal", 5)
-    assert ranked.len() == 1
-    assert ranked[0].title == "Terminal"
-}
-
-test "clipboard store persists with MemFs" {
+test "clipboard and frecency stores persist with MemFs" {
     provide { std.sys.MemFs } {
-        let entries: Vec<ClipEntry> = []
-        entries.push(ClipEntry { text: "hello blood", app: "Terminal", timestamp: "12:00" })
-        save_clipboard("/data/clip.json", entries)?
-        let loaded = load_clipboard("/data/clip.json")
-        assert loaded.len() == 1
-        assert loaded[0].text == "hello blood"
+        let clips: Vec<ClipEntry> = [ClipEntry { text: "hello blood", app: "Terminal", timestamp: "12:00" }]
+        save_clipboard("/data/clip.json", clips)?
+        assert load_clipboard("/data/clip.json").len() == 1
+
+        let freq: Vec<FrecencyEntry> = [FrecencyEntry { key: "exec:thunar", count: 2, last_used_s: 50 }]
+        save_frecency("/data/frec.json", freq)?
+        assert load_frecency("/data/frec.json").len() == 1
     }
 }

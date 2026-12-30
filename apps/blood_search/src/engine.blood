@@ -18,6 +18,20 @@ pub struct ClipEntry {
 }
 
 @derive(std.Json, Eq, Show)
+pub struct FrecencyEntry {
+    pub key: str,
+    pub count: u64,
+    pub last_used_s: i64,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct SnippetEntry {
+    pub trigger: str,
+    pub label: str,
+    pub text: str,
+}
+
+@derive(std.Json, Eq, Show)
 pub struct CalcResult {
     pub expr: str,
     pub value: str,
@@ -35,10 +49,8 @@ pub fn clean_desktop_exec(raw: str) -> str {
             let next = raw.byte(i + 1)
             if next == '%' {
                 out.push_byte('%')
-                i += 2
-            } else {
-                i += 2
             }
+            i += 2
         } else {
             out.push_byte(b)
             i += 1
@@ -60,8 +72,7 @@ pub fn parse_desktop_entry(content: str, fallback_name: str) -> Option<SearchIte
     let hidden = false
     let entry_type = "Application"
 
-    let lines = content.lines()
-    for line in lines {
+    for line in content.lines() {
         let trimmed = line.trim()
         if trimmed.is_empty() || trimmed.starts_with("#") {
             continue
@@ -99,9 +110,9 @@ pub fn parse_desktop_entry(content: str, fallback_name: str) -> Option<SearchIte
     let sub = if !comment.is_empty() {
         comment
     } else if !keywords.is_empty() {
-        keywords.replace(";", " ").trim()
+        keywords.replace(";", " ").trim().clone()
     } else {
-        "Application".clone()
+        "Application"
     }
 
     .Some(SearchItem {
@@ -116,120 +127,62 @@ pub fn parse_desktop_entry(content: str, fallback_name: str) -> Option<SearchIte
 
 /// Built-in desktop commands tuned for Linux Mint Xfce.
 pub fn builtin_commands() -> Vec<SearchItem> {
-    let cmds: Vec<SearchItem> = []
-    cmds.push(SearchItem {
-        kind: "cmd",
-        title: "Tile Window Left",
-        subtitle: "Snap active window to left half (Xfwm4)",
-        action: "exec:blood_windows snap left",
-        icon: "window-new",
-        score: 0,
-    })
-    cmds.push(SearchItem {
-        kind: "cmd",
-        title: "Tile Window Right",
-        subtitle: "Snap active window to right half (Xfwm4)",
-        action: "exec:blood_windows snap right",
-        icon: "window-new",
-        score: 0,
-    })
-    cmds.push(SearchItem {
-        kind: "cmd",
-        title: "Maximize Window",
-        subtitle: "Fill usable screen respecting top notch",
-        action: "exec:blood_windows snap max",
-        icon: "view-fullscreen",
-        score: 0,
-    })
-    cmds.push(SearchItem {
-        kind: "cmd",
-        title: "Center Window (75%)",
-        subtitle: "Center active window cleanly on screen",
-        action: "exec:blood_windows snap center",
-        icon: "view-restore",
-        score: 0,
-    })
-    cmds.push(SearchItem {
-        kind: "cmd",
-        title: "Open Blood Browser",
-        subtitle: "Launch minimal WebKit2GTK browser with Blood adblock",
-        action: "exec:blood_browser_ui",
-        icon: "web-browser",
-        score: 0,
-    })
-    cmds.push(SearchItem {
-        kind: "cmd",
-        title: "Toggle Dynamic Notch",
-        subtitle: "Expand or collapse top-center notch island",
-        action: "exec:blood_notch_ui --toggle",
-        icon: "preferences-desktop-panel",
-        score: 0,
-    })
-    cmds.push(SearchItem {
-        kind: "cmd",
-        title: "Window Switcher",
-        subtitle: "Cycle or pick open windows via Blood",
-        action: "exec:blood_windows_ui",
-        icon: "preferences-system-windows",
-        score: 0,
-    })
-    cmds.push(SearchItem {
-        kind: "cmd",
-        title: "Open Terminal",
-        subtitle: "Launch xfce4-terminal",
-        action: "exec:xfce4-terminal",
-        icon: "utilities-terminal",
-        score: 0,
-    })
-    cmds.push(SearchItem {
-        kind: "cmd",
-        title: "File Manager (Thunar)",
-        subtitle: "Open home directory in Thunar",
-        action: "exec:thunar",
-        icon: "system-file-manager",
-        score: 0,
-    })
-    cmds.push(SearchItem {
-        kind: "cmd",
-        title: "Xfce Settings",
-        subtitle: "Open xfce4-settings-manager",
-        action: "exec:xfce4-settings-manager",
-        icon: "preferences-system",
-        score: 0,
-    })
-    cmds.push(SearchItem {
-        kind: "cmd",
-        title: "Reload Xfwm4",
-        subtitle: "Restart Xfce window manager cleanly",
-        action: "exec:xfwm4 --replace",
-        icon: "view-refresh",
-        score: 0,
-    })
-    cmds.push(SearchItem {
-        kind: "cmd",
-        title: "Lock Screen",
-        subtitle: "Lock session with xflock4",
-        action: "exec:xflock4",
-        icon: "system-lock-screen",
-        score: 0,
-    })
-    cmds.push(SearchItem {
-        kind: "cmd",
-        title: "Suspend",
-        subtitle: "Suspend system via systemctl",
-        action: "exec:systemctl suspend",
-        icon: "system-suspend",
-        score: 0,
-    })
-    cmds.push(SearchItem {
-        kind: "cmd",
-        title: "Power Off / Logout Dialog",
-        subtitle: "Open xfce4-session-logout",
-        action: "exec:xfce4-session-logout",
-        icon: "system-shutdown",
-        score: 0,
-    })
-    cmds
+    [
+        SearchItem { kind: "cmd", title: "Tile Window Left", subtitle: "Snap active window to left half (Xfwm4)", action: "exec:blood_windows snap left", icon: "window-new", score: 0 },
+        SearchItem { kind: "cmd", title: "Tile Window Right", subtitle: "Snap active window to right half (Xfwm4)", action: "exec:blood_windows snap right", icon: "window-new", score: 0 },
+        SearchItem { kind: "cmd", title: "Maximize Window", subtitle: "Fill usable screen respecting top notch", action: "exec:blood_windows snap max", icon: "view-fullscreen", score: 0 },
+        SearchItem { kind: "cmd", title: "Center Window (75%)", subtitle: "Center active window cleanly on screen", action: "exec:blood_windows snap center", icon: "view-restore", score: 0 },
+        SearchItem { kind: "cmd", title: "Auto-Tile Master-Stack", subtitle: "Tile workspace windows via Blood Windows", action: "exec:blood_windows tile master-stack", icon: "view-grid-symbolic", score: 0 },
+        SearchItem { kind: "cmd", title: "Open Blood Browser", subtitle: "Minimal WebKit2GTK browser with Blood adblock", action: "exec:blood_browser_ui", icon: "web-browser", score: 0 },
+        SearchItem { kind: "cmd", title: "Toggle Dynamic Notch", subtitle: "Expand or collapse top-center notch island", action: "exec:blood_notch_ui --toggle", icon: "preferences-desktop-panel", score: 0 },
+        SearchItem { kind: "cmd", title: "Start Pomodoro (25m)", subtitle: "Start focus countdown on Dynamic Notch", action: "exec:blood_notch timer-start 25", icon: "alarm", score: 0 },
+        SearchItem { kind: "cmd", title: "Window Switcher", subtitle: "Cycle or pick open windows via Blood", action: "exec:blood_windows_ui", icon: "preferences-system-windows", score: 0 },
+        SearchItem { kind: "cmd", title: "Voice Dictation (Local Whisper)", subtitle: "Toggle local offline speech-to-text typing", action: "exec:blood-voice toggle", icon: "audio-input-microphone", score: 0 },
+        SearchItem { kind: "cmd", title: "Passwords (KeePassXC)", subtitle: "Open audited KeePassXC vault (not Blood crypto)", action: "exec:keepassxc", icon: "dialog-password", score: 0 },
+        SearchItem { kind: "cmd", title: "Theme: Blood Crimson", subtitle: "Switch suite theme preset to crimson", action: "exec:blood-theme crimson", icon: "preferences-desktop-theme", score: 0 },
+        SearchItem { kind: "cmd", title: "Theme: Catppuccin Mocha", subtitle: "Switch suite theme preset to catppuccin", action: "exec:blood-theme catppuccin", icon: "preferences-desktop-theme", score: 0 },
+        SearchItem { kind: "cmd", title: "Theme: Nord", subtitle: "Switch suite theme preset to nord", action: "exec:blood-theme nord", icon: "preferences-desktop-theme", score: 0 },
+        SearchItem { kind: "cmd", title: "Theme: Emerald Mint", subtitle: "Switch suite theme preset to emerald", action: "exec:blood-theme emerald", icon: "preferences-desktop-theme", score: 0 },
+        SearchItem { kind: "cmd", title: "Theme: Gruvbox", subtitle: "Switch suite theme preset to gruvbox", action: "exec:blood-theme gruvbox", icon: "preferences-desktop-theme", score: 0 },
+        SearchItem { kind: "cmd", title: "Open Terminal", subtitle: "Launch xfce4-terminal", action: "exec:xfce4-terminal", icon: "utilities-terminal", score: 0 },
+        SearchItem { kind: "cmd", title: "File Manager (Thunar)", subtitle: "Open home directory in Thunar", action: "exec:thunar", icon: "system-file-manager", score: 0 },
+        SearchItem { kind: "cmd", title: "Xfce Settings", subtitle: "Open xfce4-settings-manager", action: "exec:xfce4-settings-manager", icon: "preferences-system", score: 0 },
+        SearchItem { kind: "cmd", title: "Reload Xfwm4", subtitle: "Restart Xfce window manager cleanly", action: "exec:xfwm4 --replace", icon: "view-refresh", score: 0 },
+        SearchItem { kind: "cmd", title: "Lock Screen", subtitle: "Lock session with xflock4", action: "exec:xflock4", icon: "system-lock-screen", score: 0 },
+        SearchItem { kind: "cmd", title: "Suspend", subtitle: "Suspend system via systemctl", action: "exec:systemctl suspend", icon: "system-suspend", score: 0 },
+        SearchItem { kind: "cmd", title: "Power Off / Logout Dialog", subtitle: "Open xfce4-session-logout", action: "exec:xfce4-session-logout", icon: "system-shutdown", score: 0 },
+    ]
+}
+
+/// Curated dev & everyday emoji table for `emoji:` queries.
+pub fn builtin_emojis() -> Vec<SearchItem> {
+    [
+        SearchItem { kind: "emoji", title: "🔥 fire", subtitle: "lit hot awesome", action: "copy:🔥", icon: "face-smile", score: 0 },
+        SearchItem { kind: "emoji", title: "🚀 rocket", subtitle: "launch ship deploy fast", action: "copy:🚀", icon: "face-smile", score: 0 },
+        SearchItem { kind: "emoji", title: "✅ check", subtitle: "done verified ok pass", action: "copy:✅", icon: "face-smile", score: 0 },
+        SearchItem { kind: "emoji", title: "❌ cross", subtitle: "fail error no stop", action: "copy:❌", icon: "face-smile", score: 0 },
+        SearchItem { kind: "emoji", title: "⚡ zap", subtitle: "fast lightning blood power", action: "copy:⚡", icon: "face-smile", score: 0 },
+        SearchItem { kind: "emoji", title: "🩸 blood", subtitle: "drop crimson red", action: "copy:🩸", icon: "face-smile", score: 0 },
+        SearchItem { kind: "emoji", title: "🧠 brain", subtitle: "smart think ai idea", action: "copy:🧠", icon: "face-smile", score: 0 },
+        SearchItem { kind: "emoji", title: "💻 laptop", subtitle: "code dev terminal linux", action: "copy:💻", icon: "face-smile", score: 0 },
+        SearchItem { kind: "emoji", title: "🔒 lock", subtitle: "security safe privacy password", action: "copy:🔒", icon: "face-smile", score: 0 },
+        SearchItem { kind: "emoji", title: "🐛 bug", subtitle: "issue debug fix", action: "copy:🐛", icon: "face-smile", score: 0 },
+        SearchItem { kind: "emoji", title: "⏱ timer", subtitle: "pomodoro clock focus", action: "copy:⏱", icon: "face-smile", score: 0 },
+        SearchItem { kind: "emoji", title: "❤️ heart", subtitle: "love like thanks", action: "copy:❤️", icon: "face-smile", score: 0 },
+        SearchItem { kind: "emoji", title: "👍 thumbs up", subtitle: "approve yes lgtm", action: "copy:👍", icon: "face-smile", score: 0 },
+        SearchItem { kind: "emoji", title: "🎉 party", subtitle: "celebrate congrats release", action: "copy:🎉", icon: "face-smile", score: 0 },
+        SearchItem { kind: "emoji", title: "📎 clip", subtitle: "attach file link", action: "copy:📎", icon: "face-smile", score: 0 },
+        SearchItem { kind: "emoji", title: "🔍 search", subtitle: "find lookup magnifying", action: "copy:🔍", icon: "face-smile", score: 0 },
+    ]
+}
+
+pub fn default_snippets() -> Vec<SnippetEntry> {
+    [
+        SnippetEntry { trigger: ";shrug", label: "Shrug", text: "¯\\_(ツ)_/¯" },
+        SnippetEntry { trigger: ";arrow", label: "Right arrow", text: "→" },
+        SnippetEntry { trigger: ";mint", label: "Mint Blood Suite", text: "https://github.com/themythofsisyphusjayant/mint-blood-suite" },
+        SnippetEntry { trigger: ";lgtm", label: "LGTM review", text: "LGTM! Checked locally and verified." },
+    ]
 }
 
 /// Format an f64 cleanly without noisy trailing zeros.
@@ -255,7 +208,143 @@ pub fn format_number(val: f64) -> str {
     }
 }
 
-/// Recursive-descent arithmetic parser state.
+/// Map common timezone abbreviations to UTC offset in minutes.
+fn tz_offset_min(name: str) -> Option<i64> {
+    match std.text.ascii_lower_str(name.trim()) {
+        "utc" | "gmt" | "z" => .Some(0),
+        "ist" => .Some(330),
+        "pst" => .Some(-480),
+        "pdt" => .Some(-420),
+        "mst" => .Some(-420),
+        "est" => .Some(-300),
+        "edt" => .Some(-240),
+        "cst" => .Some(-360),
+        "cet" => .Some(60),
+        "cest" => .Some(120),
+        "jst" => .Some(540),
+        "sgt" => .Some(480),
+        "aest" => .Some(600),
+        _ => .None,
+    }
+}
+
+/// Parse time like "3pm", "9:30am", "14:15" into minutes since midnight.
+fn parse_time_minutes(s: str) -> Option<i64> {
+    let t = std.text.ascii_lower_str(s.trim())
+    let is_pm = t.ends_with("pm")
+    let is_am = t.ends_with("am")
+    let core = if is_pm || is_am { t[0..t.len() - 2].trim().clone() } else { t }
+    let hour: i64 = 0
+    let min: i64 = 0
+    if core.contains(":") {
+        let parts = core.split(":")
+        if parts.len() != 2 {
+            return .None
+        }
+        let h_opt = blood_core.parse_leading_u64(parts[0])
+        let m_opt = blood_core.parse_leading_u64(parts[1])
+        if h_opt is .Some(hv) && m_opt is .Some(mv) {
+            hour = hv.to_i64()
+            min = mv.to_i64()
+        } else {
+            return .None
+        }
+    } else {
+        if blood_core.parse_leading_u64(core) is .Some(hv) {
+            hour = hv.to_i64()
+        } else {
+            return .None
+        }
+    }
+    if min < 0 || min >= 60 || hour < 0 || hour > 23 {
+        return .None
+    }
+    if is_pm && hour < 12 { hour += 12 }
+    if is_am && hour == 12 { hour = 0 }
+    .Some(hour * 60 + min)
+}
+
+fn format_clock_min(total_min: i64) -> str {
+    let m_mod = ((total_min % 1440) + 1440) % 1440
+    let h = m_mod / 60
+    let m = m_mod % 60
+    let hs = if h < 10 { "0${h}" } else { "${h}" }
+    let ms = if m < 10 { "0${m}" } else { "${m}" }
+    let day_tag = if total_min >= 1440 { " (+1 day)" } else if total_min < 0 { " (-1 day)" } else { "" }
+    "${hs}:${ms}${day_tag}"
+}
+
+fn parse_base_value(s: str) -> Option<u64> {
+    let t = std.text.ascii_lower_str(s.trim())
+    if t.starts_with("0x") {
+        let hex = t[2..t.len()]
+        if hex.is_empty() { return .None }
+        let acc: u64 = 0
+        let i: u64 = 0
+        while i < hex.len() {
+            let b = hex.byte(i)
+            let d: u64 = if b >= '0' && b <= '9' { (b - '0').to_u64() }
+                else if b >= 'a' && b <= 'f' { (b - 'a').to_u64() + 10 }
+                else { return .None }
+            acc = acc * 16 + d
+            i += 1
+        }
+        return .Some(acc)
+    }
+    if t.starts_with("0b") || t.ends_with("b") {
+        let bits = if t.starts_with("0b") { t[2..t.len()] } else { t[0..t.len() - 1] }
+        if bits.is_empty() { return .None }
+        let acc: u64 = 0
+        let i: u64 = 0
+        while i < bits.len() {
+            let b = bits.byte(i)
+            if b == '0' { acc = acc * 2 }
+            else if b == '1' { acc = acc * 2 + 1 }
+            else { return .None }
+            i += 1
+        }
+        return .Some(acc)
+    }
+    try { Option.Some(std.num.parse_u64(t)?) } catch { std.Malformed { .. } => Option.None, std.Overflow { .. } => Option.None }
+}
+
+fn format_hex(v: u64) -> str {
+    if v == 0 { return "0x0" }
+    let digits = "0123456789abcdef"
+    let rev: Vec<u8> = []
+    let n = v
+    while n > 0 {
+        rev.push(digits.byte(n % 16))
+        n = n / 16
+    }
+    let out = std.bytes.Bytes.with_capacity(rev.len() + 2)
+    out.push_str("0x")
+    let i = rev.len()
+    while i > 0 {
+        i -= 1
+        out.push_byte(rev[i])
+    }
+    out.to_str() ?? "0x0"
+}
+
+fn format_bin(v: u64) -> str {
+    if v == 0 { return "0b0" }
+    let rev: Vec<u8> = []
+    let n = v
+    while n > 0 {
+        rev.push(if (n % 2) == 1 { '1' } else { '0' })
+        n = n / 2
+    }
+    let out = std.bytes.Bytes.with_capacity(rev.len() + 2)
+    out.push_str("0b")
+    let i = rev.len()
+    while i > 0 {
+        i -= 1
+        out.push_byte(rev[i])
+    }
+    out.to_str() ?? "0b0"
+}
+
 struct CalcParser {
     src: str,
     pos: u64,
@@ -307,24 +396,19 @@ fn parse_number(mut p: CalcParser) -> Option<f64> {
 
 fn parse_primary(mut p: CalcParser) -> Option<f64> {
     skip_ws(mut p)
-    if p.pos >= p.src.len() {
-        return .None
-    }
+    if p.pos >= p.src.len() { return .None }
     let b = p.src.byte(p.pos)
     if b == '(' {
         p.pos += 1
         let val = parse_expr(mut p)?
         skip_ws(mut p)
-        if p.pos >= p.src.len() || p.src.byte(p.pos) != ')' {
-            return .None
-        }
+        if p.pos >= p.src.len() || p.src.byte(p.pos) != ')' { return .None }
         p.pos += 1
         return .Some(val)
     }
     if b == '-' {
         p.pos += 1
-        let inner = parse_primary(mut p)?
-        return .Some(-inner)
+        return .Some(-parse_primary(mut p)?)
     }
     if b == '+' {
         p.pos += 1
@@ -348,27 +432,20 @@ fn parse_term(mut p: CalcParser) -> Option<f64> {
     let acc = parse_power(mut p)?
     loop {
         skip_ws(mut p)
-        if p.pos >= p.src.len() {
-            break
-        }
+        if p.pos >= p.src.len() { break }
         let b = p.src.byte(p.pos)
         if b == '*' {
             p.pos += 1
-            let rhs = parse_power(mut p)?
-            acc = acc * rhs
+            acc = acc * parse_power(mut p)?
         } else if b == '/' {
             p.pos += 1
             let rhs = parse_power(mut p)?
-            if rhs == 0.0 {
-                return .None
-            }
+            if rhs == 0.0 { return .None }
             acc = acc / rhs
         } else if b == '%' {
             p.pos += 1
             let rhs = parse_power(mut p)?
-            if rhs == 0.0 {
-                return .None
-            }
+            if rhs == 0.0 { return .None }
             acc = acc % rhs
         } else {
             break
@@ -381,18 +458,14 @@ fn parse_expr(mut p: CalcParser) -> Option<f64> {
     let acc = parse_term(mut p)?
     loop {
         skip_ws(mut p)
-        if p.pos >= p.src.len() {
-            break
-        }
+        if p.pos >= p.src.len() { break }
         let b = p.src.byte(p.pos)
         if b == '+' {
             p.pos += 1
-            let rhs = parse_term(mut p)?
-            acc = acc + rhs
+            acc = acc + parse_term(mut p)?
         } else if b == '-' {
             p.pos += 1
-            let rhs = parse_term(mut p)?
-            acc = acc - rhs
+            acc = acc - parse_term(mut p)?
         } else {
             break
         }
@@ -400,104 +473,118 @@ fn parse_expr(mut p: CalcParser) -> Option<f64> {
     .Some(acc)
 }
 
-/// Evaluate quick natural answers like "20% off 150", "72 F to C", or math expressions.
+/// Evaluate quick natural answers: math, percentages, units, timezones (IST/PST/UTC/EST/...), and number bases (hex/bin/dec).
 pub fn eval_query(raw: str) -> CalcResult {
     let trimmed = raw.trim()
     if trimmed.is_empty() {
-        return CalcResult { expr: trimmed.clone(), value: "", ok: false }
+        return CalcResult { expr: "", value: "", ok: false }
     }
-    let expr = if trimmed.starts_with("=") {
-        trimmed[1..trimmed.len()].trim()
-    } else {
-        trimmed
-    }
+    let expr = if trimmed.starts_with("=") { trimmed[1..trimmed.len()].trim().clone() } else { trimmed.clone() }
     let lower = std.text.ascii_lower_str(expr)
 
-    // Pattern: "<N>% off <M>"
+    // Percentage patterns
     if lower.contains("% off ") {
         let parts = lower.split("% off ")
         if parts.len() == 2 {
-            let pct_opt: Option<f64> = try { Option.Some(std.num.parse_f64(parts[0].trim())?) } catch { std.Malformed { .. } => .None }
-            let base_opt: Option<f64> = try { Option.Some(std.num.parse_f64(parts[1].trim())?) } catch { std.Malformed { .. } => .None }
+            let pct_opt: Option<f64> = try { Option.Some(std.num.parse_f64(parts[0].trim())?) } catch { std.Malformed { .. } => Option.None }
+            let base_opt: Option<f64> = try { Option.Some(std.num.parse_f64(parts[1].trim())?) } catch { std.Malformed { .. } => Option.None }
             if pct_opt is .Some(pct) && base_opt is .Some(base) {
-                let res = base * (1.0 - pct / 100.0)
-                return CalcResult { expr: expr.clone(), value: format_number(res), ok: true }
+                return CalcResult { expr: expr, value: format_number(base * (1.0 - pct / 100.0)), ok: true }
             }
         }
     }
-
-    // Pattern: "<N>% of <M>"
     if lower.contains("% of ") {
         let parts = lower.split("% of ")
         if parts.len() == 2 {
-            let pct_opt: Option<f64> = try { Option.Some(std.num.parse_f64(parts[0].trim())?) } catch { std.Malformed { .. } => .None }
-            let base_opt: Option<f64> = try { Option.Some(std.num.parse_f64(parts[1].trim())?) } catch { std.Malformed { .. } => .None }
+            let pct_opt: Option<f64> = try { Option.Some(std.num.parse_f64(parts[0].trim())?) } catch { std.Malformed { .. } => Option.None }
+            let base_opt: Option<f64> = try { Option.Some(std.num.parse_f64(parts[1].trim())?) } catch { std.Malformed { .. } => Option.None }
             if pct_opt is .Some(pct) && base_opt is .Some(base) {
-                let res = base * (pct / 100.0)
-                return CalcResult { expr: expr.clone(), value: format_number(res), ok: true }
+                return CalcResult { expr: expr, value: format_number(base * (pct / 100.0)), ok: true }
             }
         }
     }
 
-    // Simple unit conversions: "<N> <unit> to <unit>"
-    if lower.contains(" to ") {
-        let parts = lower.split(" to ")
+    // Timezone conversion: "3pm pst in ist" or "14:00 utc to ist"
+    let tz_sep = if lower.contains(" in ") { " in " } else if lower.contains(" to ") { " to " } else { "" }
+    if !tz_sep.is_empty() {
+        let parts = lower.split(tz_sep)
         if parts.len() == 2 {
-            let lhs = parts[0].trim()
-            let dst = parts[1].trim()
-            let tokens = lhs.split(" ")
-            if tokens.len() == 2 {
-                let num_opt: Option<f64> = try { Option.Some(std.num.parse_f64(tokens[0].trim())?) } catch { std.Malformed { .. } => .None }
-                let src_u = tokens[1].trim()
-                if num_opt is .Some(v) {
-                    if src_u == "f" && dst == "c" {
-                        let c = (v - 32.0) * 5.0 / 9.0
-                        return CalcResult { expr: expr.clone(), value: "${format_number(c)} C", ok: true }
-                    }
-                    if src_u == "c" && dst == "f" {
-                        let f = v * 9.0 / 5.0 + 32.0
-                        return CalcResult { expr: expr.clone(), value: "${format_number(f)} F", ok: true }
-                    }
-                    if src_u == "km" && (dst == "mi" || dst == "miles") {
-                        return CalcResult { expr: expr.clone(), value: "${format_number(v * 0.621371)} mi", ok: true }
-                    }
-                    if (src_u == "mi" || src_u == "miles") && dst == "km" {
-                        return CalcResult { expr: expr.clone(), value: "${format_number(v * 1.60934)} km", ok: true }
-                    }
-                    if src_u == "kg" && (dst == "lb" || dst == "lbs") {
-                        return CalcResult { expr: expr.clone(), value: "${format_number(v * 2.20462)} lb", ok: true }
-                    }
-                    if (src_u == "lb" || src_u == "lbs") && dst == "kg" {
-                        return CalcResult { expr: expr.clone(), value: "${format_number(v / 2.20462)} kg", ok: true }
+            let lhs_toks = blood_core.normalize_spaces(parts[0]).split(" ")
+            let dst_tz = parts[1].trim()
+            if lhs_toks.len() == 2 {
+                if tz_offset_min(lhs_toks[1]) is .Some(src_off) && tz_offset_min(dst_tz) is .Some(dst_off) {
+                    if parse_time_minutes(lhs_toks[0]) is .Some(src_min) {
+                        let utc_min = src_min - src_off
+                        let dst_min = utc_min + dst_off
+                        let label = std.text.ascii_lower_str(dst_tz)
+                        return CalcResult { expr: expr, value: "${format_clock_min(dst_min)} ${label}", ok: true }
                     }
                 }
             }
         }
     }
 
-    // Require at least one operator or explicit "=" so plain numbers/words aren't mislabeled.
+    // Base conversion & unit conversions: "<val> to <target>"
+    if lower.contains(" to ") {
+        let parts = lower.split(" to ")
+        if parts.len() == 2 {
+            let lhs = parts[0].trim()
+            let dst = parts[1].trim()
+            if dst == "dec" || dst == "hex" || dst == "bin" {
+                if parse_base_value(lhs) is .Some(v) {
+                    if dst == "dec" { return CalcResult { expr: expr, value: "${v}", ok: true } }
+                    if dst == "hex" { return CalcResult { expr: expr, value: format_hex(v), ok: true } }
+                    if dst == "bin" { return CalcResult { expr: expr, value: format_bin(v), ok: true } }
+                }
+            }
+            let tokens = lhs.split(" ")
+            if tokens.len() == 2 {
+                let num_opt: Option<f64> = try { Option.Some(std.num.parse_f64(tokens[0].trim())?) } catch { std.Malformed { .. } => Option.None }
+                let src_u = tokens[1].trim()
+                if num_opt is .Some(v) {
+                    if src_u == "f" && dst == "c" { return CalcResult { expr: expr, value: "${format_number((v - 32.0) * 5.0 / 9.0)} C", ok: true } }
+                    if src_u == "c" && dst == "f" { return CalcResult { expr: expr, value: "${format_number(v * 9.0 / 5.0 + 32.0)} F", ok: true } }
+                    if src_u == "km" && (dst == "mi" || dst == "miles") { return CalcResult { expr: expr, value: "${format_number(v * 0.621371)} mi", ok: true } }
+                    if (src_u == "mi" || src_u == "miles") && dst == "km" { return CalcResult { expr: expr, value: "${format_number(v * 1.60934)} km", ok: true } }
+                    if src_u == "kg" && (dst == "lb" || dst == "lbs") { return CalcResult { expr: expr, value: "${format_number(v * 2.20462)} lb", ok: true } }
+                    if (src_u == "lb" || src_u == "lbs") && dst == "kg" { return CalcResult { expr: expr, value: "${format_number(v / 2.20462)} kg", ok: true } }
+                }
+            }
+        }
+    }
+
     let has_op = expr.contains("+") || expr.contains("-") || expr.contains("*") || expr.contains("/") || expr.contains("%") || expr.contains("^")
     if !has_op && !trimmed.starts_with("=") {
-        return CalcResult { expr: expr.clone(), value: "", ok: false }
+        return CalcResult { expr: expr, value: "", ok: false }
     }
 
     let parser = CalcParser { src: expr.clone(), pos: 0 }
     let val_opt = parse_expr(mut parser)
     skip_ws(mut parser)
     if val_opt is .Some(val) && parser.pos == parser.src.len() {
-        CalcResult { expr: expr.clone(), value: format_number(val), ok: true }
+        CalcResult { expr: expr, value: format_number(val), ok: true }
     } else {
-        CalcResult { expr: expr.clone(), value: "", ok: false }
+        CalcResult { expr: expr, value: "", ok: false }
     }
 }
 
-/// Filter out known password managers so clipboard history never captures secrets.
 pub fn is_sensitive_source(app_name: str) -> bool {
     let lower = std.text.ascii_lower_str(app_name)
     lower.contains("keepass") || lower.contains("bitwarden") || lower.contains("1password") || lower.contains("passphrase") || lower.contains("gnome-keyring")
 }
 
-/// Rank and filter items against query, returning top `limit` sorted by descending score.
+/// Compute frecency bonus points (rewards higher count + more recent use).
+pub fn frecency_bonus(entries: Vec<FrecencyEntry>, key: str, now_s: i64) -> i64 {
+    for e in entries {
+        if e.key == key {
+            let age = if now_s > e.last_used_s { now_s - e.last_used_s } else { 0 }
+            let recency: i64 = if age < 3600 { 400 } else if age < 86400 { 220 } else if age < 604800 { 100 } else { 30 }
+            return (e.count.to_i64() * 80) + recency
+        }
+    }
+    0
+}
+
 pub fn rank_items(items: Vec<SearchItem>, query: str, limit: u64) -> Vec<SearchItem> {
     let q = query.trim()
     let scored: Vec<SearchItem> = []
@@ -534,31 +621,17 @@ pub fn rank_items(items: Vec<SearchItem>, query: str, limit: u64) -> Vec<SearchI
         else { Ordering.Equal }
     }
 
-    if scored.len() > limit {
-        scored.slice(0, limit)
-    } else {
-        scored
-    }
+    if scored.len() > limit { scored.slice(0, limit) } else { scored }
 }
 
-/// Scan a directory of .desktop files (ignoring missing directories).
 pub fn scan_desktop_dir(dir: str) -> Vec<SearchItem> needs { std.sys.Fs } {
     let out: Vec<SearchItem> = []
-    let entries = try {
-        std.sys.Fs.list(dir)?
-    } catch {
-        std.sys.IoError { .. } => return out,
-    }
+    let entries = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => return out }
     for entry in entries {
         let name = entry.name.clone()
-        if !name.ends_with(".desktop") {
-            continue
-        }
-        let path = std.path.join(dir, name)
-        let text = blood_core.read_text_or(path, "")
-        if text.is_empty() {
-            continue
-        }
+        if !name.ends_with(".desktop") { continue }
+        let text = blood_core.read_text_or(std.path.join(dir, name), "")
+        if text.is_empty() { continue }
         let base = name[0..name.len() - 8].clone()
         if parse_desktop_entry(text, base) is .Some(item) {
             out.push(item)
@@ -567,40 +640,60 @@ pub fn scan_desktop_dir(dir: str) -> Vec<SearchItem> needs { std.sys.Fs } {
     out
 }
 
-/// Load saved clipboard entries from XDG data dir.
-pub fn load_clipboard(path: str) -> Vec<ClipEntry> needs { std.sys.Fs } {
-    let raw = blood_core.read_text_or(path, "[]")
-    try {
-        std.json.decode<Vec<ClipEntry>>(raw)?
-    } catch {
-        std.json.Bad { .. } => [],
+pub fn scan_extensions_dir(dir: str) -> Vec<SearchItem> needs { std.sys.Fs } {
+    let out: Vec<SearchItem> = []
+    let entries = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => return out }
+    for entry in entries {
+        let name = entry.name.clone()
+        if name.starts_with(".") { continue }
+        let full = std.path.join(dir, name)
+        out.push(SearchItem {
+            kind: "ext",
+            title: name,
+            subtitle: "Custom extension script",
+            action: "exec:${full}",
+            icon: "application-x-shellscript",
+            score: 300,
+        })
     }
+    out
 }
 
-/// Save clipboard entries atomically.
+pub fn load_clipboard(path: str) -> Vec<ClipEntry> needs { std.sys.Fs } {
+    let raw = blood_core.read_text_or(path, "[]")
+    try { std.json.decode<Vec<ClipEntry>>(raw)? } catch { std.json.Bad { .. } => [] }
+}
+
 pub fn save_clipboard(path: str, entries: Vec<ClipEntry>) needs { std.sys.Fs } fails { std.sys.IoError } {
     let parent = try { std.path.parent(path)? } catch { NotFound => "." }
     blood_core.ensure_dir(parent)?
-    let encoded = std.json.encode(entries)
-    std.sys.write_text(path, encoded)?
+    std.sys.write_text(path, std.json.encode(entries))?
 }
 
-/// Scan top-level files inside a user folder up to a cap.
+pub fn load_frecency(path: str) -> Vec<FrecencyEntry> needs { std.sys.Fs } {
+    let raw = blood_core.read_text_or(path, "[]")
+    try { std.json.decode<Vec<FrecencyEntry>>(raw)? } catch { std.json.Bad { .. } => [] }
+}
+
+pub fn save_frecency(path: str, entries: Vec<FrecencyEntry>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let parent = try { std.path.parent(path)? } catch { NotFound => "." }
+    blood_core.ensure_dir(parent)?
+    std.sys.write_text(path, std.json.encode(entries))?
+}
+
+pub fn load_snippets(path: str) -> Vec<SnippetEntry> needs { std.sys.Fs } {
+    let raw = blood_core.read_text_or(path, "")
+    if raw.is_empty() { return default_snippets() }
+    try { std.json.decode<Vec<SnippetEntry>>(raw)? } catch { std.json.Bad { .. } => default_snippets() }
+}
+
 pub fn scan_folder_shallow(dir: str, mut out: Vec<SearchItem>, max_entries: u64) needs { std.sys.Fs } {
-    let entries = try {
-        std.sys.Fs.list(dir)?
-    } catch {
-        std.sys.IoError { .. } => return,
-    }
+    let entries = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => return }
     let count: u64 = 0
     for entry in entries {
-        if count >= max_entries {
-            break
-        }
+        if count >= max_entries { break }
         let name = entry.name.clone()
-        if name.starts_with(".") {
-            continue
-        }
+        if name.starts_with(".") { continue }
         let full = std.path.join(dir, name)
         out.push(SearchItem {
             kind: "file",

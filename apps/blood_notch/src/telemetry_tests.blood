@@ -3,11 +3,27 @@ namespace blood_notch
 test "parse_proc_stat and cpu_percent_between calculate utilization" {
     let s1 = parse_proc_stat("cpu  1000 0 500 8500 0 0 0 0 0 0\n")
     let s2 = parse_proc_stat("cpu  1200 0 600 9200 0 0 0 0 0 0\n")
-    assert s1 is .Some(_) && s2 is .Some(b)
+    assert s1 is .Some(_) && s2 is .Some(_)
     if s1 is .Some(a) && s2 is .Some(b) {
-        let pct = cpu_percent_between(a, b)
-        assert pct == 30
+        assert cpu_percent_between(a, b) == 30
     }
+}
+
+test "parse_proc_net_dev ignores loopback and computes KiB/s" {
+    let raw1 = """
+Inter-|   Receive                                                |  Transmit
+  lo: 100000 0 0 0 0 0 0 0 100000 0 0 0 0 0 0 0
+wlan0: 10240 0 0 0 0 0 0 0 2048 0 0 0 0 0 0 0
+"""
+    let raw2 = """
+Inter-|   Receive                                                |  Transmit
+  lo: 999999 0 0 0 0 0 0 0 999999 0 0 0 0 0 0 0
+wlan0: 30720 0 0 0 0 0 0 0 6144 0 0 0 0 0 0 0
+"""
+    let n1 = parse_proc_net_dev(raw1, 10)
+    let n2 = parse_proc_net_dev(raw2, 12)
+    let sp = net_speed_between(n1, n2)
+    assert sp.rx_kbps == 10 && sp.tx_kbps == 2
 }
 
 test "parse_proc_meminfo extracts used percent" {
@@ -22,33 +38,55 @@ MemAvailable:    8000000 kB
     assert parsed.percent == 50
 }
 
-test "parse_media_line handles playing and empty output" {
-    let m1 = parse_media_line("Playing\tDaft Punk\tInstant Crush")
-    assert m1.playing && m1.artist == "Daft Punk" && m1.title == "Instant Crush"
+test "parse_media_line handles art url and empty output" {
+    let m1 = parse_media_line("Playing\tDaft Punk\tInstant Crush\tfile:///tmp/art.jpg")
+    assert m1.playing && m1.artist == "Daft Punk" && m1.title == "Instant Crush" && m1.art_url == "file:///tmp/art.jpg"
 
     let m2 = parse_media_line("")
     assert !m2.playing && m2.status == "Stopped"
 }
 
-test "format_collapsed_pill prioritizes playing media" {
+test "parse_wmctrl_desktops finds active workspace and total" {
+    let out = """
+0  - DG: 1920x1080  VP: N/A  WA: 0,0 1920x1080  Web
+1  * DG: 1920x1080  VP: 0,0  WA: 0,0 1920x1080  Code
+2  - DG: 1920x1080  VP: N/A  WA: 0,0 1920x1080  Chat
+"""
+    let ws = parse_wmctrl_desktops(out)
+    assert ws.current == 1 && ws.total == 3
+}
+
+test "focus timer countdown and collapsed pill formatting" {
+    let t = eval_timer(FocusTimer { active: true, end_unix_s: 190, remaining_s: 0, total_s: 1500 }, 100)
+    assert t.active && t.remaining_s == 90
+    assert format_mmss(90) == "01:30"
+
     let snap = NotchSnapshot {
         clock: "14:25",
         date: "Wed 30 Dec",
         cpu_percent: 22,
+        cpu_temp_c: 54,
         mem: MemInfo { total_kb: 100, available_kb: 50, used_kb: 50, percent: 50 },
+        net: NetSpeed { rx_kbps: 120, tx_kbps: 15 },
         battery: BatteryInfo { present: true, percent: 84, status: "Discharging" },
-        media: MediaInfo { playing: true, status: "Playing", artist: "Artist", title: "Midnight City" },
+        media: MediaInfo { playing: true, status: "Playing", artist: "Artist", title: "Midnight City", art_url: "" },
+        timer: t,
+        workspaces: WorkspaceState { current: 0, total: 4 },
         notifications: [],
+        shelf: [],
     }
-    assert format_collapsed_pill(snap) == "♫ Midnight City · 14:25"
+    assert format_collapsed_pill(snap) == "⏱ 01:30  ·  14:25"
 }
 
-test "notifications queue persists with MemFs" {
+test "notifications and shelf persist with MemFs" {
     provide { std.sys.MemFs } {
         let items: Vec<NotchNotification> = []
         items.push(NotchNotification { app: "System", summary: "Build complete" })
         save_notifications("/data/notifs.json", items)?
-        let loaded = load_notifications("/data/notifs.json")
-        assert loaded.len() == 1 && loaded[0].summary == "Build complete"
+        assert load_notifications("/data/notifs.json").len() == 1
+
+        let shelf: Vec<str> = ["/home/user/report.pdf"]
+        save_shelf("/data/shelf.json", shelf)?
+        assert load_shelf("/data/shelf.json").len() == 1
     }
 }

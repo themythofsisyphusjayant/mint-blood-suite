@@ -76,7 +76,10 @@ install -m 0755 ui/blood_notch_ui.py   "${BIN_DIR}/blood_notch_ui"
 install -m 0755 ui/blood_search_ui.py  "${BIN_DIR}/blood_search_ui"
 install -m 0755 ui/blood_windows_ui.py "${BIN_DIR}/blood_windows_ui"
 install -m 0755 ui/blood_browser_ui.py "${BIN_DIR}/blood_browser_ui"
-install -m 0755 mint-xfce/start.sh     "${BIN_DIR}/blood-start"
+install -m 0755 mint-xfce/start.sh        "${BIN_DIR}/blood-start"
+install -m 0755 mint-xfce/theme.sh        "${BIN_DIR}/blood-theme"
+install -m 0755 mint-xfce/voice_dictate.sh "${BIN_DIR}/blood-voice"
+mkdir -p "${CONFIG_DIR}/extensions"
 
 if [ ! -f "${CONFIG_DIR}/config.json" ]; then
   cp "${REPO_DIR}/config/config.json" "${CONFIG_DIR}/config.json"

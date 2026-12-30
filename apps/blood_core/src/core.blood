@@ -1,9 +1,180 @@
 namespace blood_core
 
-@derive(std.Json, Eq, Show)
+@derive(Copy, std.Json, Eq, Show)
 pub struct FuzzyMatch {
     pub score: i64,
     pub matched: bool,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ThemeConfig {
+    pub accent: str,
+    pub accent_glow: str,
+    pub bg: str,
+    pub surface: str,
+    pub surface_alt: str,
+    pub text: str,
+    pub muted: str,
+    pub radius: i64,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct SearchConfig {
+    pub hotkey: str,
+    pub max_results: u64,
+    pub max_clipboard_items: u64,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct WindowsConfig {
+    pub gap: i64,
+    pub top_strut: i64,
+    pub bottom_strut: i64,
+    pub left_strut: i64,
+    pub right_strut: i64,
+    pub master_ratio: i64,
+    pub default_layout: str,
+}
+
+@derive(Copy, std.Json, Eq, Show)
+pub struct NotchConfig {
+    pub width_collapsed: i64,
+    pub height_collapsed: i64,
+    pub width_expanded: i64,
+    pub height_expanded: i64,
+    pub poll_ms: i64,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct BrowserConfig {
+    pub home_url: str,
+    pub search_template: str,
+    pub adblock_enabled: bool,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct SuiteConfig {
+    pub suite: str,
+    pub version: str,
+    pub preset: str,
+    pub theme: ThemeConfig,
+    pub search: SearchConfig,
+    pub windows: WindowsConfig,
+    pub notch: NotchConfig,
+    pub browser: BrowserConfig,
+}
+
+/// Built-in color theme presets for live theming without recompiling.
+pub fn theme_preset(name: str) -> Option<ThemeConfig> {
+    let key = std.text.ascii_lower_str(name.trim())
+    match key {
+        "crimson" | "blood" => .Some(ThemeConfig {
+            accent: "#c0392b",
+            accent_glow: "#e74c3c",
+            bg: "#111216",
+            surface: "#1a1c23",
+            surface_alt: "#232630",
+            text: "#eceff4",
+            muted: "#8e95a8",
+            radius: 18,
+        }),
+        "catppuccin" | "mocha" => .Some(ThemeConfig {
+            accent: "#cba6f7",
+            accent_glow: "#f38ba8",
+            bg: "#1e1e2e",
+            surface: "#252538",
+            surface_alt: "#313244",
+            text: "#cdd6f4",
+            muted: "#9399b2",
+            radius: 18,
+        }),
+        "nord" => .Some(ThemeConfig {
+            accent: "#5e81ac",
+            accent_glow: "#88c0d0",
+            bg: "#2e3440",
+            surface: "#3b4252",
+            surface_alt: "#434c5e",
+            text: "#eceff4",
+            muted: "#9aa5b8",
+            radius: 16,
+        }),
+        "emerald" | "mint" => .Some(ThemeConfig {
+            accent: "#27ae60",
+            accent_glow: "#2ecc71",
+            bg: "#101614",
+            surface: "#18211d",
+            surface_alt: "#222e29",
+            text: "#eaf5f0",
+            muted: "#88a196",
+            radius: 18,
+        }),
+        "gruvbox" => .Some(ThemeConfig {
+            accent: "#d65d0e",
+            accent_glow: "#fe8019",
+            bg: "#1d2021",
+            surface: "#282828",
+            surface_alt: "#3c3836",
+            text: "#ebdbb2",
+            muted: "#a89984",
+            radius: 14,
+        }),
+        _ => .None,
+    }
+}
+
+pub fn preset_names() -> Vec<str> {
+    ["crimson", "catppuccin", "nord", "emerald", "gruvbox"]
+}
+
+pub fn default_config() -> SuiteConfig {
+    let theme = ThemeConfig {
+        accent: "#c0392b",
+        accent_glow: "#e74c3c",
+        bg: "#111216",
+        surface: "#1a1c23",
+        surface_alt: "#232630",
+        text: "#eceff4",
+        muted: "#8e95a8",
+        radius: 18,
+    }
+    SuiteConfig {
+        suite: "mint-blood-suite",
+        version: "1.1.0",
+        preset: "crimson",
+        theme: theme,
+        search: SearchConfig {
+            hotkey: "<Alt>space",
+            max_results: 12,
+            max_clipboard_items: 50,
+        },
+        windows: WindowsConfig {
+            gap: 10,
+            top_strut: 42,
+            bottom_strut: 0,
+            left_strut: 0,
+            right_strut: 0,
+            master_ratio: 55,
+            default_layout: "master-stack",
+        },
+        notch: NotchConfig {
+            width_collapsed: 220,
+            height_collapsed: 34,
+            width_expanded: 440,
+            height_expanded: 240,
+            poll_ms: 1000,
+        },
+        browser: BrowserConfig {
+            home_url: "https://duckduckgo.com",
+            search_template: "https://duckduckgo.com/?q={query}",
+            adblock_enabled: true,
+        },
+    }
+}
+
+/// Current Unix epoch seconds via Blood's mockable std.sys.Clock.
+pub fn now_unix_s() -> i64 needs { std.sys.Clock } {
+    let ns = std.sys.Clock.wall().ns
+    if ns <= 0 { 0 } else { ns / 1000000000 }
 }
 
 /// Score a fuzzy subsequence query against a target string (case-insensitive ASCII).
@@ -18,12 +189,10 @@ pub fn fuzzy_score(query: str, target: str) -> FuzzyMatch {
         return FuzzyMatch { score: 0, matched: false }
     }
 
-    // Exact match gets top priority.
     if t == q {
         return FuzzyMatch { score: 10000, matched: true }
     }
 
-    // Contiguous substring bonus.
     let sub_bonus: i64 = try {
         let pos = t.find(q)?
         if pos == 0 {
@@ -38,7 +207,6 @@ pub fn fuzzy_score(query: str, target: str) -> FuzzyMatch {
         return FuzzyMatch { score: sub_bonus, matched: true }
     }
 
-    // Subsequence scan with boundary and streak bonuses.
     let qi: u64 = 0
     let ti: u64 = 0
     let score: i64 = 0
@@ -146,6 +314,10 @@ pub fn config_dir() -> str needs { std.sys.Env } {
     std.path.join(home, ".config/mint-blood-suite")
 }
 
+pub fn config_path() -> str needs { std.sys.Env } {
+    std.path.join(config_dir(), "config.json")
+}
+
 /// Ensure a directory exists, ignoring if already present.
 pub fn ensure_dir(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     if !std.sys.Fs.exists(path)? {
@@ -161,6 +333,26 @@ pub fn read_text_or(path: str, fallback: str) -> str needs { std.sys.Fs } {
         std.sys.IoError { .. } => fallback,
         std.Malformed { .. } => fallback,
     }
+}
+
+/// Load SuiteConfig from disk, falling back to safe defaults on missing/invalid JSON.
+pub fn load_config(path: str) -> SuiteConfig needs { std.sys.Fs } {
+    let raw = read_text_or(path, "")
+    if raw.is_empty() {
+        return default_config()
+    }
+    try {
+        std.json.decode<SuiteConfig>(raw)?
+    } catch {
+        std.json.Bad { .. } => default_config(),
+    }
+}
+
+/// Save SuiteConfig to disk atomically (creating parent dir if needed).
+pub fn save_config(path: str, cfg: SuiteConfig) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let parent = try { std.path.parent(path)? } catch { NotFound => "." }
+    ensure_dir(parent)?
+    std.sys.write_text(path, std.json.encode(cfg))?
 }
 
 /// Format bytes into a human-readable string (e.g. 1.5 GiB).
@@ -202,5 +394,5 @@ pub fn parse_leading_u64(s: str) -> Option<u64> {
             break
         }
     }
-    if seen { .Some(acc) } else { Option.None }
+    if seen { .Some(acc) } else { .None }
 }

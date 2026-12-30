@@ -1,51 +1,27 @@
 # mint-blood-suite
 
-A **Linux Mint Xfce (X11 + Xfwm4 + GTK3)** recreation of the **Blood (`blood-lang` 0.0.28)** desktop setup from `@yournishaant`'s video (*"I Rewrote My Entire Setup in BLOOD"*).
+[![CI](https://github.com/themythofsisyphusjayant/mint-blood-suite/actions/workflows/ci.yml/badge.svg)](https://github.com/themythofsisyphusjayant/mint-blood-suite/actions/workflows/ci.yml)
 
-Four fast, native **Blood `0.0.28`** CLI/core engines (pure `std`, zero external Blood dependencies, `~2.2 MB` combined) paired with lightweight **GTK3 / WebKit2GTK / X11 / Xfwm4** UI bridges designed specifically for Linux Mint Xfce.
+A **Linux Mint Xfce (X11 + Xfwm4 + GTK3)** recreation of the **Blood (`blood-lang` 0.0.28)** desktop setup — upgraded into a daily-driver suite with live theming, persistent IPC, auto-tiling, D-Bus notifications, Pomodoro focus timer, blocklist updates, session restore, and optional offline voice dictation.
 
-> **New here?** Jump straight to the complete step-by-step **[SETUP_GUIDE.md](SETUP_GUIDE.md)**.
+Four fast, native **Blood `0.0.28`** engines (pure `std`, zero external Blood dependencies, zero-warning `blood lint`) paired with lightweight **GTK3 / WebKit2GTK / X11 / Xfwm4** UI bridges designed specifically for Linux Mint Xfce.
+
+> **New here?** Jump straight to the step-by-step **[SETUP_GUIDE.md](SETUP_GUIDE.md)**.
 
 ---
 
 ## What's Inside
 
-| Component | Native Blood Engine | Size | Xfce UI Bridge | Capabilities |
-|---|---|---|---|---|
-| **Shared Core** | `apps/blood_core/` | lib | — | Fuzzy scorer, JSON escaping, XDG paths, IEC byte formatter |
-| **Search / Launcher** | `apps/blood_search/` | `~515 KB` | `ui/blood_search_ui.py` | `.desktop` app scanner, fuzzy ranking, math/percentage/unit calculator (`20% off 150`, `72 F to C`), `clip:` clipboard history (skips password managers), Xfce commands, shallow file search |
-| **Windows / Tiler** | `apps/blood_windows/` | `~599 KB` | `ui/blood_windows_ui.py` | Xfwm4 snap zones (halves, quarters, thirds, center, max) respecting the top notch strut, `master-stack` / `grid` / `columns` auto-tiling, `wmctrl` / `xdotool` / `xrandr` switcher |
-| **Browser** | `apps/blood_browser/` | `~399 KB` | `ui/blood_browser_ui.py` | Minimal tabbed WebKit2GTK browser with Blood omnibar resolver, bangs (`!gh`, `!yt`, `!wiki`, `!mint`, `!blood`), EasyList-style ad/tracker blocker (`||domain^` + WebKit2 `UserContentFilterStore`), bookmarks & history |
-| **Dynamic Notch** | `apps/blood_notch/` | `~667 KB` | `ui/blood_notch_ui.py` | Top-center dark pill showing live clock, `/proc/stat` CPU delta, `/proc/meminfo` RAM, battery sysfs, MPRIS controls via `playerctl`, expandable quick actions, and notification queue |
-| **Password Manager** | *Intentionally omitted* | — | — | Matches the video's warning that Blood is pre-alpha with unaudited cryptography. See **[SECURITY_NOTE.md](SECURITY_NOTE.md)** (recommends KeePassXC or Bitwarden). |
-
----
-
-## Architecture
-
-```text
-                    ┌──────────────────────────────────────────┐
-                    │       Linux Mint Xfce (X11 + Xfwm4)      │
-                    └──────────────────────────────────────────┘
-                                         │
-        ┌────────────────┬───────────────┼───────────────┬────────────────┐
-        ▼                ▼               ▼               ▼                ▼
-  blood_search_ui  blood_windows_ui  blood_browser_ui  blood_notch_ui  KeePassXC /
-   (GTK3 overlay)  (GTK3 snap HUD)   (WebKit2GTK)     (GTK3 dock)     Bitwarden
-        │                │               │               │            (recommended)
-        ▼                ▼               ▼               ▼
-   blood_search    blood_windows    blood_browser    blood_notch
-   (Blood 0.0.28)  (Blood 0.0.28)   (Blood 0.0.28)   (Blood 0.0.28)
-        └────────────────┴───────────────┴───────────────┘
-                                         │
-                                    blood_core
-                                (shared Blood lib)
-```
-
-**Why GTK3/WebKit2GTK bridges on top of native Blood binaries?**
-Linux Mint Xfce ships **X11 + Xfwm4 + GTK3** out of the box, whereas Blood's native GPU `pkg/ui` library requires **Clang 19+, Vulkan, and `wgpu-native` v29**. Keeping all logic, parsing, state, adblocking, geometry, and telemetry in native Blood binaries while rendering with Mint's built-in GTK3/WebKit2GTK gives you real Blood binaries with zero heavy GPU toolchain setup.
-
-*(Want to try Blood's GPU UI or `anomalyco/switchblade` too? See the optional section in [SETUP_GUIDE.md](SETUP_GUIDE.md#optional-native-blood-gpu-ui-switchblade--pkgui).)*
+| Component | Native Blood Engine | Xfce UI Bridge | Highlights |
+|---|---|---|---|
+| **Shared Core** | `apps/blood_core/` | — | Live `SuiteConfig` (`config.json`), 5 theme presets (`crimson`, `catppuccin`, `nord`, `emerald`, `gruvbox`), fuzzy scorer, `std.sys.Clock` epoch helper |
+| **Search / Launcher** | `apps/blood_search/` | `ui/blood_search_ui.py` | Persistent `serve` IPC (no fork-per-keystroke), `.desktop` scanner, frecency ranking, math/units, **timezones** (`3pm pst in ist`), **bases** (`0xff to dec`, `42 to bin`), `clip:` clipboard history (skips password managers), `emoji:`, `;` snippets, `w:` window switcher, custom extensions dir |
+| **Windows / Tiler** | `apps/blood_windows/` | `ui/blood_windows_ui.py` | Xfwm4 snap zones (halves, quarters, thirds, center, max) using live `config.json` gaps/struts, `master-stack` / `grid` / `columns`, live master-ratio resize (`ratio-inc`/`dec`/`set`), floating `window_rules.json`, hover **snap-zone preview overlay**, optional `--watch` X11 auto-tiler |
+| **Browser** | `apps/blood_browser/` | `ui/blood_browser_ui.py` | WebKit2GTK tabs, session restore, live **blocked-tracker counter**, EasyList + StevenBlack hosts `update-blocklist`, omnibar autocomplete (`suggest`), bangs (`!gh`, `!yt`, `!wiki`, `!mint`, `!blood`), private ephemeral tabs, Reader Mode & Force Dark CSS |
+| **Dynamic Notch** | `apps/blood_notch/` | `ui/blood_notch_ui.py` | Top-center dark pill with **D-Bus notification capture**, live clock, CPU % & temp, RAM %, net RX/TX speed, battery, **workspace dots**, **Pomodoro focus timer**, MPRIS controls + album art, volume/brightness sliders, drag-and-drop **file shelf** |
+| **Voice Dictation** | `mint-xfce/voice_dictate.sh` | `blood-voice` | Optional offline Whisper (`whisper-cli` / `whisper`) + PipeWire/ALSA + `xdotool` hotkey toggle |
+| **Theme Switcher** | `mint-xfce/theme.sh` | `blood-theme` | Switch live between `crimson`, `catppuccin`, `nord`, `emerald`, and `gruvbox` without recompiling |
+| **Password Manager** | *Intentionally omitted* | — | Matches Blood's pre-alpha unaudited-crypto warning. See **[SECURITY_NOTE.md](SECURITY_NOTE.md)** (recommends KeePassXC or Bitwarden). |
 
 ---
 
@@ -58,21 +34,19 @@ chmod +x mint-xfce/*.sh ui/*.py
 ./mint-xfce/install.sh
 ```
 
-To skip `apt-get` or keyboard shortcut changes:
+Start detached right away (autostart handles future logins automatically):
 
 ```bash
-./mint-xfce/install.sh --skip-apt
-./mint-xfce/install.sh --skip-keybinds
+blood-start          # start Notch + clipboard watcher (detached via setsid -f)
+blood-start status   # check running status
+blood-theme nord     # switch theme preset live (crimson|catppuccin|nord|emerald|gruvbox)
 ```
 
-Start immediately (autostart handles future logins automatically):
+Optional auto-tiling daemon:
 
 ```bash
-~/.local/bin/blood_notch_ui &
-~/.local/bin/blood_search_ui --watch-clip &
+setsid -f ~/.local/bin/blood_windows_ui --watch </dev/null >/dev/null 2>&1
 ```
-
-For full manual setup, Xfwm4 compositor tweaks, troubleshooting, and customization, see **[SETUP_GUIDE.md](SETUP_GUIDE.md)**.
 
 ---
 
@@ -85,78 +59,36 @@ For full manual setup, Xfwm4 compositor tweaks, troubleshooting, and customizati
 | `Alt + Space` | Open **Blood Search** launcher |
 | `Super + B` | Open **Blood Browser** |
 | `Super + N` | Toggle **Blood Notch** (expand / collapse) |
-| `Super + W` | Open **Blood Windows** snap & switcher HUD |
-| `Super + Left` / `Right` | Snap active window to left / right half |
+| `Super + W` | Open **Blood Windows** snap & switcher HUD (hover buttons to preview target zone!) |
+| `Super + V` | Toggle **Blood Voice** local Whisper dictation |
+| `Super + Left` / `Right` | Snap active window left / right |
 | `Super + Up` / `Down` | Maximize (respecting notch) / center (75%) |
-| `Super + Shift + T` | Auto-tile open windows (`master-stack`) |
-| `Super + Shift + G` | Auto-tile open windows (`grid`) |
-| `Super + Shift + C` | Auto-tile open windows (`columns`) |
+| `Super + [` / `]` | Shrink / grow master pane ratio (`±5%`) |
+| `Super + Shift + T` / `G` / `C` | Auto-tile (`master-stack` / `grid` / `columns`) |
 
 ### Browser Shortcuts (`blood_browser_ui`)
 
 | Shortcut | Action |
 |---|---|
-| `Ctrl + L` | Focus omnibar (`!gh`, `!yt`, `!wiki`, `!mint`, `!blood` bangs) |
+| `Ctrl + L` | Focus omnibar (autocomplete + bangs) |
 | `Ctrl + T` / `Ctrl + W` | New tab / close tab |
-| `Ctrl + R` | Reload page |
+| `Ctrl + Shift + N` | New **private / ephemeral** tab |
+| `Ctrl + Shift + D` | Toggle **Force Dark Mode** CSS |
+| `Ctrl + Alt + R` | Toggle **Reader Mode** |
+| `Ctrl + R` | Reload |
 | `Ctrl + D` | Bookmark current page |
-| `Ctrl + Tab` | Switch to next tab |
+| `Ctrl + Tab` | Next tab |
 
 ---
 
-## Repository Structure
-
-```text
-mint-blood-suite/
-├── workspace.blood            # Blood 0.0.28 workspace (pins toolchain: "0.0.28")
-├── README.md                  # Project overview & quick start
-├── SETUP_GUIDE.md             # Complete step-by-step Linux Mint Xfce setup guide
-├── SECURITY_NOTE.md           # Why no custom Blood password manager is included
-├── config/
-│   └── config.json            # Default suite theme & setting template
-├── apps/
-│   ├── blood_core/            # Shared Blood library + unit tests
-│   ├── blood_search/          # Launcher, calculator, clipboard store + tests
-│   ├── blood_windows/         # Xfwm4 geometry, tiler, switcher + tests
-│   ├── blood_browser/         # Omnibar resolver, bangs, adblock, bookmarks/history + tests
-│   └── blood_notch/           # /proc & sysfs telemetry, MPRIS, notifications + tests
-├── ui/
-│   ├── blood_search_ui.py     # GTK3 Spotlight overlay
-│   ├── blood_windows_ui.py    # GTK3 window switcher & snap HUD
-│   ├── blood_browser_ui.py    # GTK3 + WebKit2GTK browser
-│   └── blood_notch_ui.py      # GTK3 top-center Dynamic Notch pill
-└── mint-xfce/
-    ├── install.sh             # End-to-end installer
-    ├── keybindings.sh         # Xfce xfconf-query shortcut setup
-    ├── uninstall.sh           # Clean uninstaller (keeps user config/data)
-    ├── verify.sh              # Checks, tests, syntax checks & binary smoke tests
-    ├── autostart/             # .desktop autostart templates
-    ├── desktop/               # Application menu .desktop templates
-    └── theme/gtk-blood.css    # Subtle crimson accent tweak for Xfce panel
-```
-
----
-
-## Verify & Test
+## Verify & CI
 
 ```bash
 ./mint-xfce/verify.sh
 ```
 
-Runs `blood check`, `blood test` (29 unit tests across all 5 packages), `bash -n`, `python3 -m py_compile`, and live smoke tests against all 4 compiled Blood binaries.
-
----
-
-## Uninstall
-
-```bash
-./mint-xfce/uninstall.sh
-```
-
-Removes installed binaries, desktop/autostart entries, and custom shortcuts while keeping your saved config and data under `~/.config/mint-blood-suite` and `~/.local/share/mint-blood-suite`.
-
----
-
-## Video Reference Note
-
-The source YouTube video (`https://youtu.be/7t72wUrfO7w`) was gated by YouTube's bot-verification prompt during lookup, so this suite was built from its publicly indexed metadata and transcript summary (**Browser, Search, Windows, Notch**, and **cancelled Password Manager**).
+GitHub Actions (`.github/workflows/ci.yml`) runs on every push & PR to `main`:
+- `blood check`, `blood test` (34 unit tests), and `blood lint`
+- Native x86_64 builds of all 4 Blood binaries
+- Shell script syntax (`bash -n`), `.desktop`/autostart template validation, `python3 -m py_compile`, and live binary smoke tests
+- Packages & uploads `mint-blood-suite-linux-x86_64.tar.gz` as a build artifact

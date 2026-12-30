@@ -11,7 +11,7 @@ rm -f \
   "${BIN_DIR}/blood_browser" "${BIN_DIR}/blood_notch" \
   "${BIN_DIR}/blood_search_ui" "${BIN_DIR}/blood_windows_ui" \
   "${BIN_DIR}/blood_browser_ui" "${BIN_DIR}/blood_notch_ui" \
-  "${BIN_DIR}/blood-start"
+  "${BIN_DIR}/blood-start" "${BIN_DIR}/blood-theme" "${BIN_DIR}/blood-voice"
 
 echo "Removing autostart & application entries..."
 rm -f \

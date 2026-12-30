@@ -1,6 +1,7 @@
 {
   "suite": "mint-blood-suite",
-  "version": "1.0.0",
+  "version": "1.1.0",
+  "preset": "crimson",
   "theme": {
     "accent": "#c0392b",
     "accent_glow": "#e74c3c",
@@ -13,7 +14,7 @@
   },
   "search": {
     "hotkey": "<Alt>space",
-    "max_results": 10,
+    "max_results": 12,
     "max_clipboard_items": 50
   },
   "windows": {
@@ -21,13 +22,15 @@
     "top_strut": 42,
     "bottom_strut": 0,
     "left_strut": 0,
-    "right_strut": 0
+    "right_strut": 0,
+    "master_ratio": 55,
+    "default_layout": "master-stack"
   },
   "notch": {
-    "width_collapsed": 210,
+    "width_collapsed": 220,
     "height_collapsed": 34,
-    "width_expanded": 430,
-    "height_expanded": 168,
+    "width_expanded": 440,
+    "height_expanded": 240,
     "poll_ms": 1000
   },
   "browser": {
